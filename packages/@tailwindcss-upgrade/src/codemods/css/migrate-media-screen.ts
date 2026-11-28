@@ -36,13 +36,10 @@ export function migrateMediaScreen({
     root.walkAtRules((rule) => {
       if (rule.name !== 'media') return
 
-      let screen = rule.params.match(/screen\(([^)]+)\)/)
-      if (!screen) return
-
-      let value = mediaQueries.get(screen[1])
-      if (!value) return
-
-      rule.params = value
+      rule.params = rule.params.replace(
+        /screen\(([^)]+)\)/g,
+        (match, name) => mediaQueries.get(name) || match,
+      )
     })
   }
 
