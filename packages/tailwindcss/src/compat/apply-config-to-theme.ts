@@ -24,11 +24,7 @@ export function applyConfigToTheme(
   { theme }: ResolvedConfig,
   replacedThemeKeys: Set<string>,
 ) {
-  // Register top-level JS theme keys as distinct namespaces so custom plugin or
-  // config namespaces (e.g. `textStroke` -> `--text-stroke`) do not bleed into
-  // overlapping parent namespaces (e.g. `--text`).
-  for (let key of Reflect.ownKeys(theme)) {
-    if (typeof key !== 'string') continue
+  for (let key of Object.getOwnPropertyNames(theme)) {
     if (theme[key] === undefined || theme[key] === null) continue
 
     let name = keyPathToCssProperty([key])

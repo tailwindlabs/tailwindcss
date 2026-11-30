@@ -1907,14 +1907,17 @@ test('JS plugin custom theme namespaces do not trigger overlapping core utilitie
 test('extended JS config custom theme namespaces do not leak into parent utilities or get cleared by parent resets', async () => {
   expect(
     await run(
-      ['text-stroke-red', 'text-lg'],
+      ['text-stroke-red', 'text-lg', 'text-xl'],
       css`
         @tailwind utilities;
-        @theme {
-          --text-*: initial;
-          --text-lg: 1.125rem;
+        @theme default {
+          --text-stroke-blue: blue;
+          --text-xl: 1.5rem;
         }
         @config "./config.js";
+        .probe {
+          color: --theme(--text-stroke-blue);
+        }
       `,
       {
         loadModule: async () => {
@@ -1923,6 +1926,9 @@ test('extended JS config custom theme namespaces do not leak into parent utiliti
             path: '',
             module: {
               theme: {
+                fontSize: {
+                  lg: '1.125rem',
+                },
                 extend: {
                   textStroke: {
                     red: 'red',
@@ -1937,11 +1943,15 @@ test('extended JS config custom theme namespaces do not leak into parent utiliti
   ).toMatchInlineSnapshot(`
     "
     .text-lg {
-      font-size: var(--text-lg);
+      font-size: 1.125rem;
     }
 
     :root, :host {
-      --text-lg: 1.125rem;
+      --text-stroke-blue: blue;
+    }
+
+    .probe {
+      color: var(--text-stroke-blue);
     }
     "
   `)

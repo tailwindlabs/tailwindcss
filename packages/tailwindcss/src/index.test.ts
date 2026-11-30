@@ -2241,8 +2241,11 @@ describe('Parsing theme values from CSS', () => {
       await run(
         [
           'perspective-origin-custom',
+          'stroke-heavy',
           'stroke-width-heavy',
+          'drop-shadow-brand',
           'drop-shadow-color-brand',
+          'text-shadow-brand',
           'text-shadow-color-brand',
           'text-colorful',
         ],
@@ -2262,12 +2265,142 @@ describe('Parsing theme values from CSS', () => {
       ),
     ).toMatchInlineSnapshot(`
       "
+      @layer properties {
+        @supports (((-webkit-hyphens: none)) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color: rgb(from red r g b)))) {
+          *, :before, :after, ::backdrop {
+            --tw-blur: initial;
+            --tw-brightness: initial;
+            --tw-contrast: initial;
+            --tw-grayscale: initial;
+            --tw-hue-rotate: initial;
+            --tw-invert: initial;
+            --tw-opacity: initial;
+            --tw-saturate: initial;
+            --tw-sepia: initial;
+            --tw-drop-shadow: initial;
+            --tw-drop-shadow-color: initial;
+            --tw-drop-shadow-alpha: 100%;
+            --tw-drop-shadow-size: initial;
+            --tw-text-shadow-color: initial;
+            --tw-text-shadow-alpha: 100%;
+          }
+        }
+      }
+
       :root, :host {
         --perspective-origin-custom: 50% 50%;
+        --stroke-width-heavy: 3;
+        --drop-shadow-color-brand: red;
+        --text-shadow-color-brand: blue;
+      }
+
+      .stroke-heavy {
+        stroke-width: var(--stroke-width-heavy);
+      }
+
+      .drop-shadow-brand {
+        --tw-drop-shadow-color: red;
+      }
+
+      @supports (color: color-mix(in lab, red, red)) {
+        .drop-shadow-brand {
+          --tw-drop-shadow-color: color-mix(in oklab, var(--drop-shadow-color-brand) var(--tw-drop-shadow-alpha), transparent);
+        }
+      }
+
+      .drop-shadow-brand {
+        --tw-drop-shadow: var(--tw-drop-shadow-size);
       }
 
       .perspective-origin-custom {
         perspective-origin: var(--perspective-origin-custom);
+      }
+
+      .text-shadow-brand {
+        --tw-text-shadow-color: blue;
+      }
+
+      @supports (color: color-mix(in lab, red, red)) {
+        .text-shadow-brand {
+          --tw-text-shadow-color: color-mix(in oklab, var(--text-shadow-color-brand) var(--tw-text-shadow-alpha), transparent);
+        }
+      }
+
+      @property --tw-blur {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-brightness {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-contrast {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-grayscale {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-hue-rotate {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-invert {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-opacity {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-saturate {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-sepia {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-drop-shadow {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-drop-shadow-color {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-drop-shadow-alpha {
+        syntax: "<percentage>";
+        inherits: false;
+        initial-value: 100%;
+      }
+
+      @property --tw-drop-shadow-size {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-text-shadow-color {
+        syntax: "*";
+        inherits: false
+      }
+
+      @property --tw-text-shadow-alpha {
+        syntax: "<percentage>";
+        inherits: false;
+        initial-value: 100%;
       }
       "
     `)
