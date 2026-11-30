@@ -1847,3 +1847,102 @@ test('camel case keys are preserved', async () => {
     "
   `)
 })
+
+test('JS plugin custom theme namespaces do not trigger overlapping core utilities', async () => {
+  expect(
+    await run(
+      ['text-stroke-red', 'text-lg'],
+      css`
+        @tailwind utilities;
+        @theme {
+          --text-lg: 1.125rem;
+        }
+        @plugin "./text-stroke-plugin.js";
+      `,
+      {
+        loadModule: async () => {
+          return {
+            base: '/',
+            path: '',
+            module: plugin(
+              ({ matchUtilities, theme }) => {
+                matchUtilities(
+                  {
+                    'text-stroke': (value) => ({
+                      '--text-stroke': value,
+                    }),
+                  },
+                  { values: theme('textStroke') },
+                )
+              },
+              {
+                theme: {
+                  textStroke: {
+                    red: 'red',
+                  },
+                },
+              },
+            ),
+          }
+        },
+      },
+    ),
+  ).toMatchInlineSnapshot(`
+    "
+    .text-lg {
+      font-size: var(--text-lg);
+    }
+
+    .text-stroke-red {
+      --text-stroke: red;
+    }
+
+    :root, :host {
+      --text-lg: 1.125rem;
+    }
+    "
+  `)
+})
+
+test('extended JS config custom theme namespaces do not leak into parent utilities or get cleared by parent resets', async () => {
+  expect(
+    await run(
+      ['text-stroke-red', 'text-lg'],
+      css`
+        @tailwind utilities;
+        @theme {
+          --text-*: initial;
+          --text-lg: 1.125rem;
+        }
+        @config "./config.js";
+      `,
+      {
+        loadModule: async () => {
+          return {
+            base: '/',
+            path: '',
+            module: {
+              theme: {
+                extend: {
+                  textStroke: {
+                    red: 'red',
+                  },
+                },
+              },
+            },
+          }
+        },
+      },
+    ),
+  ).toMatchInlineSnapshot(`
+    "
+    .text-lg {
+      font-size: var(--text-lg);
+    }
+
+    :root, :host {
+      --text-lg: 1.125rem;
+    }
+    "
+  `)
+})

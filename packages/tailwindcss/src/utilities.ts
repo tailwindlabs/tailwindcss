@@ -5514,7 +5514,7 @@ export function createUtilities(theme: Theme) {
 
     // Shadow size
     {
-      let value = theme.get([`--text-shadow-${candidate.value.value}`])
+      let value = theme.resolveValue(candidate.value.value, ['--text-shadow'])
       if (value) {
         if (candidate.modifier && !alpha) return
 

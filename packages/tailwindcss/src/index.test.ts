@@ -2236,6 +2236,43 @@ describe('Parsing theme values from CSS', () => {
     `)
   })
 
+  test('overlapping built-in theme namespaces do not leak into parent utilities', async () => {
+    expect(
+      await run(
+        [
+          'perspective-origin-custom',
+          'stroke-width-heavy',
+          'drop-shadow-color-brand',
+          'text-shadow-color-brand',
+          'text-colorful',
+        ],
+        css`
+          @theme {
+            --perspective-origin-custom: 50% 50%;
+            --stroke-width-heavy: 3;
+            --drop-shadow-color-brand: red;
+            --text-shadow-color-brand: blue;
+            --text-colorful: 1.5rem;
+          }
+          @theme {
+            --text-*: initial;
+          }
+          @tailwind utilities;
+        `,
+      ),
+    ).toMatchInlineSnapshot(`
+      "
+      :root, :host {
+        --perspective-origin-custom: 50% 50%;
+      }
+
+      .perspective-origin-custom {
+        perspective-origin: var(--perspective-origin-custom);
+      }
+      "
+    `)
+  })
+
   test('unused keyframes are removed when an animation is unset', async () => {
     expect(
       await run(

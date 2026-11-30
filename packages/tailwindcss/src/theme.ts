@@ -11,12 +11,15 @@ export const enum ThemeOptions {
   USED = 1 << 4,
 }
 
-// In the future we may want to replace this with just a `Set` of known theme
-// keys and let the computer sort out which keys should ignored which other keys
-// based on overlapping prefixes.
-const ignoredThemeKeyMap = new Map([
+// Built-in overlapping theme namespaces that must not bleed into parent
+// namespaces (e.g. `--text-shadow-*` must not resolve under `--text`).
+const DEFAULT_IGNORED_THEME_KEY_MAP = new Map<string, readonly string[]>([
+  ['--drop-shadow', ['--drop-shadow-color']],
+  ['--flex', ['--flex-basis', '--flex-grow', '--flex-shrink']],
   ['--font', ['--font-weight', '--font-size']],
   ['--inset', ['--inset-shadow', '--inset-ring']],
+  ['--perspective', ['--perspective-origin']],
+  ['--stroke', ['--stroke-width']],
   [
     '--text',
     [
@@ -28,18 +31,17 @@ const ignoredThemeKeyMap = new Map([
       '--text-underline-offset',
     ],
   ],
+  ['--text-shadow', ['--text-shadow-color']],
   ['--grid-column', ['--grid-column-start', '--grid-column-end']],
   ['--grid-row', ['--grid-row-start', '--grid-row-end']],
 ])
 
-function isIgnoredThemeKey(themeKey: ThemeKey, namespace: ThemeKey) {
-  return (ignoredThemeKeyMap.get(namespace) ?? []).some(
-    (ignoredThemeKey) => themeKey === ignoredThemeKey || themeKey.startsWith(`${ignoredThemeKey}-`),
-  )
-}
+const EMPTY_IGNORED_NAMESPACES: readonly string[] = []
 
 export class Theme {
   public prefix: string | null = null
+  private registeredNamespaces = new Set<ThemeKey>()
+  private ignoredNamespaceCache: Map<string, readonly string[]> | null = null
 
   constructor(
     private values = new Map<
@@ -85,6 +87,44 @@ export class Theme {
     }
   }
 
+  addNamespace(namespace: ThemeKey): void {
+    if (this.registeredNamespaces.has(namespace)) return
+    this.registeredNamespaces.add(namespace)
+    this.ignoredNamespaceCache = null
+  }
+
+  #getIgnoredNamespaces(namespace: string): readonly string[] {
+    let builtIn = DEFAULT_IGNORED_THEME_KEY_MAP.get(namespace) ?? EMPTY_IGNORED_NAMESPACES
+    if (this.registeredNamespaces.size === 0) return builtIn
+
+    let cached = this.ignoredNamespaceCache?.get(namespace)
+    if (cached) return cached
+
+    let prefix = `${namespace}-`
+    let extra: string[] | null = null
+    for (let registered of this.registeredNamespaces) {
+      if (registered.startsWith(prefix)) {
+        extra ??= [...builtIn]
+        if (!extra.includes(registered)) extra.push(registered)
+      }
+    }
+
+    let result = extra ?? builtIn
+    this.ignoredNamespaceCache ??= new Map()
+    this.ignoredNamespaceCache.set(namespace, result)
+    return result
+  }
+
+  #isIgnoredThemeKey(themeKey: string, namespace: string): boolean {
+    let ignored = this.#getIgnoredNamespaces(namespace)
+    if (ignored.length === 0) return false
+
+    return ignored.some(
+      (ignoredThemeKey) =>
+        themeKey === ignoredThemeKey || themeKey.startsWith(`${ignoredThemeKey}-`),
+    )
+  }
+
   keysInNamespaces(themeKeys: Iterable<ThemeKey>): string[] {
     let keys: string[] = []
 
@@ -96,7 +136,7 @@ export class Theme {
 
         if (key.indexOf('--', 2) !== -1) continue
 
-        if (isIgnoredThemeKey(key as ThemeKey, namespace)) {
+        if (this.#isIgnoredThemeKey(key, namespace)) {
           continue
         }
 
@@ -147,9 +187,7 @@ export class Theme {
   }
 
   clearNamespace(namespace: string, clearOptions: ThemeOptions) {
-    let ignored = ignoredThemeKeyMap.get(namespace) ?? []
-
-    outer: for (let key of this.values.keys()) {
+    for (let key of this.values.keys()) {
       if (key.startsWith(namespace)) {
         if (clearOptions !== ThemeOptions.NONE) {
           let options = this.getOptions(key)
@@ -157,9 +195,7 @@ export class Theme {
             continue
           }
         }
-        for (let ignoredNamespace of ignored) {
-          if (key.startsWith(ignoredNamespace)) continue outer
-        }
+        if (this.#isIgnoredThemeKey(key, namespace)) continue
         this.values.delete(key)
       }
     }
@@ -182,7 +218,7 @@ export class Theme {
         }
       }
 
-      if (isIgnoredThemeKey(themeKey, namespace)) continue
+      if (this.#isIgnoredThemeKey(themeKey, namespace)) continue
 
       return themeKey
     }
@@ -285,6 +321,7 @@ export class Theme {
         // e.g. `--font-size-sm--line-height`
         values.set(key.slice(namespace.length), value.value)
       } else if (key.startsWith(prefix)) {
+        if (this.#isIgnoredThemeKey(key, namespace)) continue
         values.set(key.slice(prefix.length), value.value)
       }
     }
