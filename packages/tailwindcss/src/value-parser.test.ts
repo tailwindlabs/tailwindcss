@@ -202,6 +202,10 @@ describe('toCss', () => {
   it('preserves multiple spaces', () => {
     expect(toCss(parse('foo(   bar  )'))).toBe('foo(   bar  )')
   })
+
+  it('preserves words when a closing parenthesis has no matching opener', () => {
+    expect(toCss(parse('foo)bar'))).toBe('foobar')
+  })
 })
 
 describe('walk', () => {
