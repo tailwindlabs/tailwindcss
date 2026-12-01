@@ -16,7 +16,7 @@ import { keyPathToCssProperty } from './compat/apply-config-to-theme'
 import { constantFoldDeclaration, constantFoldDeclarationAst } from './constant-fold-declaration'
 import type { DesignSystem as BaseDesignSystem } from './design-system'
 import { CompileAstFlags } from './design-system'
-import { expandDeclaration } from './expand-declaration'
+import { expandDeclaration, expandedProperties } from './expand-declaration'
 import * as SelectorParser from './selector-parser'
 import { ThemeOptions } from './theme'
 import type { Writable } from './types'
@@ -97,6 +97,12 @@ interface DesignSystem extends BaseDesignSystem {
     [CONVERTER_KEY]: (input: string, options?: Convert) => [string, CandidateModifier | null]
     [SPACING_KEY]: DefaultMap<string, number | null> | null
     [UTILITY_SIGNATURE_KEY]: DefaultMap<SignatureOptions, DefaultMap<string, string | symbol>>
+    [SIGNATURE_PROPERTIES_KEY]: DefaultMap<SignatureOptions, DefaultMap<string, Set<string>>>
+    [DECLARATION_VALUE_KEY]: DefaultMap<
+      SignatureOptions,
+      DefaultMap<string, { value: string; themeVariables: string[] }>
+    >
+    [UTILITY_SIGNATURE_PROPERTIES_KEY]: DefaultMap<string, SignatureProperties | null>
     [UTILITY_THEME_VARIABLES_KEY]: DefaultMap<SignatureOptions, DefaultMap<string, string[] | null>>
     [STATIC_UTILITIES_KEY]: DefaultMap<
       SignatureOptions,
@@ -130,6 +136,10 @@ export function prepareDesignSystemStorage(
   designSystem.storage[CONVERTER_KEY] ??= createConverterCache(designSystem)
   designSystem.storage[SPACING_KEY] ??= createSpacingCache(designSystem, options)
   designSystem.storage[UTILITY_SIGNATURE_KEY] ??= createUtilitySignatureCache(designSystem)
+  designSystem.storage[SIGNATURE_PROPERTIES_KEY] ??= createSignaturePropertiesCache(designSystem)
+  designSystem.storage[DECLARATION_VALUE_KEY] ??= createDeclarationValueCache(designSystem)
+  designSystem.storage[UTILITY_SIGNATURE_PROPERTIES_KEY] ??=
+    createUtilitySignaturePropertiesCache(designSystem)
   designSystem.storage[UTILITY_THEME_VARIABLES_KEY] ??=
     createUtilityThemeVariablesCache(designSystem)
   designSystem.storage[STATIC_UTILITIES_KEY] ??= createStaticUtilitiesCache()
@@ -1631,8 +1641,25 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
   let targetSignature = signatures.get(targetCandidateString)
   if (typeof targetSignature !== 'string') return candidate
 
+  let targetProperties = designSystem.storage[SIGNATURE_PROPERTIES_KEY].get(
+    options.signatureOptions,
+  ).get(targetCandidateString)
+  let utilitySignatureProperties = designSystem.storage[UTILITY_SIGNATURE_PROPERTIES_KEY]
+
   // Try a few options to find a suitable replacement utility
   for (let replacementCandidate of tryReplacements(targetSignature, candidate)) {
+    // Computing the signature is expensive, so skip replacements that can't
+    // set the same properties first.
+    let replacementProperties = utilitySignatureProperties.get(
+      designSystem.printCandidate(replacementCandidate),
+    )
+    if (
+      replacementProperties !== null &&
+      !canHaveSameProperties(replacementProperties, targetProperties)
+    ) {
+      continue
+    }
+
     if (!hasSameSignature(candidate, replacementCandidate)) {
       continue
     }
@@ -2883,6 +2910,152 @@ function createUtilitySignatureCache(
   })
 }
 
+// The properties of the declarations in the signature of a utility.
+const SIGNATURE_PROPERTIES_KEY = Symbol()
+function createSignaturePropertiesCache(
+  designSystem: DesignSystem,
+): DesignSystem['storage'][typeof SIGNATURE_PROPERTIES_KEY] {
+  return new DefaultMap((options: SignatureOptions) => {
+    return new DefaultMap((utility: string) => {
+      let properties = new Set<string>()
+      walk(compileUtilitySignatureAst(designSystem, utility, options), (node) => {
+        if (node.kind === 'declaration') properties.add(node.property)
+      })
+      return properties
+    })
+  })
+}
+
+// The properties that the signature of a utility can and must contain, without
+// computing the signature itself. This only compiles the utility the same way
+// `compileUtilitySignatureAst` does, and skips the `@apply` and the
+// canonicalization of the AST.
+//
+// `null` means that we can't tell, and the signature has to be computed.
+interface SignatureProperties {
+  // Whether `@apply` can compile the utility. If not, its signature is a
+  // unique symbol.
+  valid: boolean
+
+  // The signature can only contain declarations with these properties.
+  possible: Set<string>
+
+  // The signature contains declarations with each of these properties.
+  required: Set<string>
+}
+
+const UTILITY_SIGNATURE_PROPERTIES_KEY = Symbol()
+function createUtilitySignaturePropertiesCache(
+  designSystem: DesignSystem,
+): DesignSystem['storage'][typeof UTILITY_SIGNATURE_PROPERTIES_KEY] {
+  return new DefaultMap((utility: string): SignatureProperties | null => {
+    utility =
+      designSystem.theme.prefix && !utility.startsWith(designSystem.theme.prefix)
+        ? `${designSystem.theme.prefix}:${utility}`
+        : utility
+
+    let result: SignatureProperties = { valid: false, possible: new Set(), required: new Set() }
+    let unknown = false
+    let candidates = designSystem.parseCandidate(utility)
+
+    try {
+      // Compile the utility like `compileUtilitySignatureAst` does, so that
+      // the cached AST nodes are the same as when we compute the signature.
+      temporarilyDisableThemeInline(designSystem, () => {
+        for (let candidate of candidates) {
+          designSystem.compileAstNodes(candidate, CompileAstFlags.RespectImportant)
+        }
+
+        // `@apply` uses these nodes
+        for (let candidate of candidates) {
+          let rules = designSystem.compileAstNodes(candidate, CompileAstFlags.None)
+          if (rules.length > 0) result.valid = true
+          for (let { node } of rules) {
+            if (!collectSignatureProperties(node, result)) unknown = true
+          }
+        }
+      })
+    } catch {
+      return null
+    }
+
+    if (unknown) return null
+
+    // A utility that doesn't compile can't be applied. With variants, `@apply`
+    // compiles more candidates to report the error, so let it do that.
+    if (!result.valid) {
+      let parts = segment(utility, ':')
+      if (parts.length > (designSystem.theme.prefix ? 2 : 1)) return null
+    }
+
+    return result
+  })
+}
+
+// Collect the properties that the declarations in the node can end up as after
+// `canonicalizeAst`. Returns `false` for nodes we can't reason about.
+function collectSignatureProperties(
+  node: AstNode,
+  result: SignatureProperties,
+  inProperty = false,
+): boolean {
+  switch (node.kind) {
+    case 'declaration': {
+      // Removed by `canonicalizeAst`
+      if (node.value === undefined || node.property === '--tw-sort') return true
+
+      result.possible.add(node.property)
+
+      let expanded = expandedProperties(node.property)
+      if (expanded) {
+        for (let property of expanded) result.possible.add(property)
+      }
+
+      // `--tw-{property}` can be removed, and `@property` rules are removed
+      else if (!inProperty && !node.property.startsWith('--tw-')) {
+        result.required.add(node.property)
+      }
+
+      return true
+    }
+
+    case 'comment':
+      return true
+
+    case 'at-rule':
+      if (node.name === '@apply') return false
+      return collectChildren(node.nodes, node.name === '@property' || inProperty)
+
+    case 'rule':
+    case 'context':
+    case 'at-root':
+      return collectChildren(node.nodes, inProperty)
+
+    default:
+      return false
+  }
+
+  function collectChildren(nodes: AstNode[], inProperty: boolean) {
+    for (let child of nodes) {
+      if (!collectSignatureProperties(child, result, inProperty)) return false
+    }
+    return true
+  }
+}
+
+// Whether a utility with these properties could have a signature with the
+// target properties.
+function canHaveSameProperties(properties: SignatureProperties, target: Set<string>) {
+  if (!properties.valid) return false
+  for (let property of target) {
+    if (!properties.possible.has(property)) return false
+  }
+  for (let property of properties.required) {
+    if (!target.has(property)) return false
+  }
+  return true
+}
+
 // For each declaration in the signature of a utility, the theme variables that
 // are inlined in its value. Two utilities can have the same signature only
 // because their theme variables have the same value by default.
@@ -2974,6 +3147,53 @@ const TW_VARIABLE_PROPERTIES: Record<string, string> = {
   '--tw-tracking': 'letter-spacing',
 }
 
+// Canonicalize the value of a declaration. The same values show up in the
+// signatures of many utilities, e.g. `var(--my-color)` in `bg-(--my-color)`,
+// `text-(--my-color)`, `border-(--my-color)`, …, so we only do this once per
+// value.
+const DECLARATION_VALUE_KEY = Symbol()
+function createDeclarationValueCache(
+  designSystem: DesignSystem,
+): DesignSystem['storage'][typeof DECLARATION_VALUE_KEY] {
+  return new DefaultMap((options: SignatureOptions) => {
+    return new DefaultMap((value: string) => {
+      // Resolve theme values to their inlined value.
+      let themeVariables = new Set<string>()
+      if (value.includes('var(')) {
+        value = resolveVariablesInValue(value, designSystem, themeVariables)
+      }
+
+      let valueAst = ValueParser.parse(value)
+
+      // Very basic `calc(…)` constant folding to handle the spacing scale
+      // multiplier:
+      //
+      // Input:  `--spacing(4)`
+      //       → `calc(var(--spacing, 0.25rem) * 4)`
+      //       → `calc(0.25rem * 4)`       ← this is the case we will see
+      //                                     after inlining the variable
+      //       → `1rem`
+      let [folded, foldedValueAst] = constantFoldDeclarationAst(valueAst, options.rem)
+
+      // Normalize `calc(…)` expressions such that arguments that are
+      // associatively equivalent are rendered in the same way.
+      //
+      // `calc(var(--foo) * -1)` === `calc(-1 * var(--foo))`
+      let [normalized, canonicalizedValueAst] = canonicalizeCalcExpressionsAst(foldedValueAst)
+
+      if (folded || normalized) {
+        value = ValueParser.toCss(canonicalizedValueAst)
+      }
+
+      // We will normalize the `value`, this is the same kind of logic we use
+      // when printing arbitrary values. It will remove unnecessary whitespace.
+      //
+      // Essentially normalizing the `value` to a canonical form.
+      return { value: printArbitraryValue(value), themeVariables: Array.from(themeVariables) }
+    })
+  })
+}
+
 // Optimize the CSS AST to make it suitable for signature comparison. We want to
 // expand declarations, ignore comments, sort declarations etc...
 //
@@ -2985,7 +3205,7 @@ function canonicalizeAst(
   options: SignatureOptions,
   themeVariables?: DefaultMap<AstNode, Set<string>>,
 ) {
-  let { rem } = options
+  let declarationValues = designSystem.storage[DECLARATION_VALUE_KEY].get(options)
 
   walk(ast, {
     enter(node, ctx) {
@@ -3016,39 +3236,12 @@ function canonicalizeAst(
           if (replacement) return WalkAction.Replace(replacement)
         }
 
-        // Resolve theme values to their inlined value.
-        if (node.value.includes('var(')) {
-          node.value = resolveVariablesInValue(node.value, designSystem, themeVariables?.get(node))
+        let canonical = declarationValues.get(node.value)
+        if (themeVariables && canonical.themeVariables.length > 0) {
+          let inlined = themeVariables.get(node)
+          for (let variable of canonical.themeVariables) inlined.add(variable)
         }
-
-        let valueAst = ValueParser.parse(node.value)
-
-        // Very basic `calc(…)` constant folding to handle the spacing scale
-        // multiplier:
-        //
-        // Input:  `--spacing(4)`
-        //       → `calc(var(--spacing, 0.25rem) * 4)`
-        //       → `calc(0.25rem * 4)`       ← this is the case we will see
-        //                                     after inlining the variable
-        //       → `1rem`
-        let [folded, foldedValueAst] = constantFoldDeclarationAst(valueAst, rem)
-
-        // Normalize `calc(…)` expressions such that arguments that are
-        // associatively equivalent are rendered in the same way.
-        //
-        // `calc(var(--foo) * -1)` === `calc(-1 * var(--foo))`
-        let [normalized, canonicalizedValueAst] = canonicalizeCalcExpressionsAst(foldedValueAst)
-
-        if (folded || normalized) {
-          node.value = ValueParser.toCss(canonicalizedValueAst)
-        }
-
-        // We will normalize the `node.value`, this is the same kind of logic
-        // we use when printing arbitrary values. It will remove unnecessary
-        // whitespace.
-        //
-        // Essentially normalizing the `node.value` to a canonical form.
-        node.value = printArbitraryValue(node.value)
+        node.value = canonical.value
       }
 
       // Replace special nodes with its children
