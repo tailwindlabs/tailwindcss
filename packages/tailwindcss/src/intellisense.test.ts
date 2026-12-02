@@ -689,6 +689,24 @@ test('shadow utility default suggestions', async () => {
   expect(classNames).toContain('text-shadow')
 })
 
+test('`filter-none` and `backdrop-filter-none` are suggested', async () => {
+  let design = await loadDesignSystem()
+  let classNames = design.getClassList().map(([name]) => name)
+
+  expect(classNames).toContain('filter-none')
+  expect(classNames).toContain('backdrop-filter-none')
+})
+
+test('Negative `hue-rotate` and `backdrop-hue-rotate` utilities are suggested', async () => {
+  let design = await loadDesignSystem()
+  let classNames = design.getClassList().map(([name]) => name)
+
+  expect(classNames).toContain('hue-rotate-15')
+  expect(classNames).toContain('-hue-rotate-15')
+  expect(classNames).toContain('backdrop-hue-rotate-15')
+  expect(classNames).toContain('-backdrop-hue-rotate-15')
+})
+
 test('Custom @utility and existing utility with names matching theme keys dont give duplicate results', async () => {
   let input = css`
     @theme reference {
