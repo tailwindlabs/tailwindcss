@@ -689,6 +689,22 @@ test('shadow utility default suggestions', async () => {
   expect(classNames).toContain('text-shadow')
 })
 
+test('Suggested modifiers generate CSS', async () => {
+  let design = await loadDesignSystem()
+  let candidates = design
+    .getClassList()
+    .flatMap(([name, meta]) => meta.modifiers.map((m) => `${name}/${m}`))
+
+  let css = design.candidatesToCss(candidates)
+
+  // E.g. `border/50`, `outline/50` and `bg-inherit/50` generate no CSS
+  expect(candidates.filter((_, idx) => css[idx] === null)).toEqual([])
+
+  // Colors still suggest opacity modifiers
+  expect(candidates).toContain('border-current/50')
+  expect(candidates).toContain('bg-current/50')
+})
+
 test('Custom @utility and existing utility with names matching theme keys dont give duplicate results', async () => {
   let input = css`
     @theme reference {
