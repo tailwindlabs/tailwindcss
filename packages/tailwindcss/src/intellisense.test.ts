@@ -124,11 +124,11 @@ test('getVariants returns selectors of variants that also add declarations', asy
   let variants = new Map(design.getVariants().map((v) => [v.name, v]))
 
   // `before:` and `after:` also add `content: var(--tw-content)`
-  expect(variants.get('before')!.selectors()).toEqual(['&::before'])
-  expect(variants.get('after')!.selectors()).toEqual(['&::after'])
+  expect(variants.get('before')!.selectors({})).toEqual(['&::before'])
+  expect(variants.get('after')!.selectors({})).toEqual(['&::after'])
 
-  expect(variants.get('marker-red')!.selectors()).toEqual(['&::marker'])
-  expect(variants.get('in-card')!.selectors()).toEqual(['@scope (.card)'])
+  expect(variants.get('marker-red')!.selectors({})).toEqual(['&::marker'])
+  expect(variants.get('in-card')!.selectors({})).toEqual(['@scope (.card)'])
 })
 
 test('variant selectors are in the correct order', async () => {
