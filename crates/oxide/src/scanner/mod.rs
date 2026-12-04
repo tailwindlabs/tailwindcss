@@ -595,24 +595,22 @@ where
     blobs
         .par_iter()
         .flat_map(|blob| blob.par_split(|x| *x == b'\n'))
-        .filter_map(|blob| {
-            if blob.is_empty() {
-                return None;
-            }
-
-            let extracted = handle(crate::extractor::Extractor::new(blob));
-            if extracted.is_empty() {
-                return None;
-            }
-
-            Some(FxHashSet::from_iter(extracted.into_iter().map(
-                |x| match x {
+        .fold(FxHashSet::default, |mut set, blob| {
+            if !blob.is_empty() {
+                let extracted = handle(crate::extractor::Extractor::new(blob));
+                set.extend(extracted.into_iter().map(|x| match x {
                     Extracted::Candidate(bytes) => bytes,
                     Extracted::CssVariable(bytes) => bytes,
-                },
-            )))
+                }));
+            }
+
+            set
         })
-        .reduce(Default::default, |mut a, b| {
+        .reduce(FxHashSet::default, |mut a, mut b| {
+            if a.len() < b.len() {
+                std::mem::swap(&mut a, &mut b);
+            }
+
             a.extend(b);
             a
         })
