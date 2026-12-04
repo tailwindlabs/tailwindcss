@@ -2379,6 +2379,36 @@ describe('regressions', () => {
     let countAfter = keysSpy.mock.calls.length
     expect(countAfter).toBe(countBefore)
   })
+
+  test('only computes the signature of utilities that can set the same properties', async () => {
+    let designSystem = await __unstable__loadDesignSystem(
+      css`
+        @tailwind utilities;
+        @theme {
+          --spacing: 0.25rem;
+        }
+      `,
+      { base: __dirname },
+    )
+
+    // Pre-compute the signatures of the utilities in the class list
+    designSystem.canonicalizeCandidates(['[margin-top:3cqw]'])
+
+    // Computing the signature of a utility applies it with `@apply`, which checks
+    // whether the utility is disabled.
+    using has = vi.spyOn(designSystem.invalidCandidates, 'has')
+
+    expect(designSystem.canonicalizeCandidates(['[letter-spacing:1px]'])).toEqual([
+      'tracking-[1px]',
+    ])
+    expect(has).toHaveBeenCalledWith('tracking-[1px]')
+
+    // These utilities are tried before `tracking-[1px]`, but they set other
+    // properties than `letter-spacing`.
+    expect(has).not.toHaveBeenCalledWith('inset-[1px]')
+    expect(has).not.toHaveBeenCalledWith('w-[1px]')
+    expect(has).not.toHaveBeenCalledWith('text-[1px]')
+  })
 })
 
 describe('normalizeEscapes', () => {
