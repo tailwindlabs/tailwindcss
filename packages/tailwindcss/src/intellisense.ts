@@ -3,7 +3,7 @@ import { applyVariant } from './compile'
 import type { DesignSystem } from './design-system'
 import { compare } from './utils/compare'
 import { DefaultMap } from './utils/default-map'
-import { walk } from './walk'
+import { walk, WalkAction } from './walk'
 export { canonicalizeCandidates, type CanonicalizeOptions } from './canonicalize-candidates'
 
 interface ClassMetadata {
@@ -185,9 +185,16 @@ export function getVariants(design: DesignSystem) {
       // Produce v3-style selector strings in the face of nested rules
       // this is more visible for things like group-*, not-*, etc…
       walk(node.nodes, {
+        enter(node) {
+          // Ignore hoisted nodes, e.g. the `@property` rule of `before:`
+          if (node.kind === 'at-root') return WalkAction.Skip
+        },
         exit(node, ctx) {
           if (node.kind !== 'rule' && node.kind !== 'at-rule') return
-          if (node.nodes.length > 0) return
+
+          // Only use the innermost rules. They can still contain other nodes,
+          // e.g. the `content` declaration of `before:` and `after:`.
+          if (node.nodes.some((child) => child.kind === 'rule' || child.kind === 'at-rule')) return
 
           let path = ctx.path()
           path.push(node)

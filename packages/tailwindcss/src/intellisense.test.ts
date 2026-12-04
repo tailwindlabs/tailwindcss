@@ -105,6 +105,32 @@ test('getVariants compound', async () => {
   ])
 })
 
+test('getVariants returns selectors of variants that also add declarations', async () => {
+  let input = css`
+    @custom-variant marker-red {
+      &::marker {
+        color: red;
+        @slot;
+      }
+    }
+    @custom-variant in-card {
+      @scope (.card) {
+        @slot;
+      }
+    }
+  `
+
+  let design = await __unstable__loadDesignSystem(input)
+  let variants = new Map(design.getVariants().map((v) => [v.name, v]))
+
+  // `before:` and `after:` also add `content: var(--tw-content)`
+  expect(variants.get('before')!.selectors({})).toEqual(['&::before'])
+  expect(variants.get('after')!.selectors({})).toEqual(['&::after'])
+
+  expect(variants.get('marker-red')!.selectors({})).toEqual(['&::marker'])
+  expect(variants.get('in-card')!.selectors({})).toEqual(['@scope (.card)'])
+})
+
 test('variant selectors are in the correct order', async () => {
   let input = css`
     @custom-variant overactive {
