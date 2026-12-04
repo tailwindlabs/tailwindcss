@@ -1847,3 +1847,112 @@ test('camel case keys are preserved', async () => {
     "
   `)
 })
+
+test('JS plugin custom theme namespaces do not trigger overlapping core utilities', async () => {
+  expect(
+    await run(
+      ['text-stroke-red', 'text-lg'],
+      css`
+        @tailwind utilities;
+        @theme {
+          --text-lg: 1.125rem;
+        }
+        @plugin "./text-stroke-plugin.js";
+      `,
+      {
+        loadModule: async () => {
+          return {
+            base: '/',
+            path: '',
+            module: plugin(
+              ({ matchUtilities, theme }) => {
+                matchUtilities(
+                  {
+                    'text-stroke': (value) => ({
+                      '--text-stroke': value,
+                    }),
+                  },
+                  { values: theme('textStroke') },
+                )
+              },
+              {
+                theme: {
+                  textStroke: {
+                    red: 'red',
+                  },
+                },
+              },
+            ),
+          }
+        },
+      },
+    ),
+  ).toMatchInlineSnapshot(`
+    "
+    .text-lg {
+      font-size: var(--text-lg);
+    }
+
+    .text-stroke-red {
+      --text-stroke: red;
+    }
+
+    :root, :host {
+      --text-lg: 1.125rem;
+    }
+    "
+  `)
+})
+
+test('extended JS config custom theme namespaces do not leak into parent utilities or get cleared by parent resets', async () => {
+  expect(
+    await run(
+      ['text-stroke-red', 'text-lg', 'text-xl'],
+      css`
+        @tailwind utilities;
+        @theme default {
+          --text-stroke-blue: blue;
+          --text-xl: 1.5rem;
+        }
+        @config "./config.js";
+        .probe {
+          color: --theme(--text-stroke-blue);
+        }
+      `,
+      {
+        loadModule: async () => {
+          return {
+            base: '/',
+            path: '',
+            module: {
+              theme: {
+                fontSize: {
+                  lg: '1.125rem',
+                },
+                extend: {
+                  textStroke: {
+                    red: 'red',
+                  },
+                },
+              },
+            },
+          }
+        },
+      },
+    ),
+  ).toMatchInlineSnapshot(`
+    "
+    .text-lg {
+      font-size: 1.125rem;
+    }
+
+    :root, :host {
+      --text-stroke-blue: blue;
+    }
+
+    .probe {
+      color: var(--text-stroke-blue);
+    }
+    "
+  `)
+})

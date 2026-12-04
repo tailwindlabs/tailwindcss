@@ -4705,7 +4705,7 @@ export function createUtilities(theme: Theme) {
 
       // Shadow size
       {
-        let value = theme.get([`--drop-shadow-${candidate.value.value}`])
+        let value = theme.resolveValue(candidate.value.value, ['--drop-shadow'])
         let resolved = theme.resolve(candidate.value.value, ['--drop-shadow'])
         if (value && resolved) {
           if (candidate.modifier && !alpha) return
@@ -5514,7 +5514,7 @@ export function createUtilities(theme: Theme) {
 
     // Shadow size
     {
-      let value = theme.get([`--text-shadow-${candidate.value.value}`])
+      let value = theme.resolveValue(candidate.value.value, ['--text-shadow'])
       if (value) {
         if (candidate.modifier && !alpha) return
 
@@ -5672,7 +5672,7 @@ export function createUtilities(theme: Theme) {
 
       // Shadow size
       {
-        let value = theme.get([`--shadow-${candidate.value.value}`])
+        let value = theme.resolveValue(candidate.value.value, ['--shadow'])
         if (value) {
           if (candidate.modifier && !alpha) return
 
@@ -5804,7 +5804,7 @@ export function createUtilities(theme: Theme) {
 
       // Shadow size
       {
-        let value = theme.get([`--inset-shadow-${candidate.value.value}`])
+        let value = theme.resolveValue(candidate.value.value, ['--inset-shadow'])
 
         if (value) {
           if (candidate.modifier && !alpha) return

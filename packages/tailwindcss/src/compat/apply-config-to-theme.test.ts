@@ -317,3 +317,51 @@ test('handles setting theme keys to null', async () => {
     }
   `)
 })
+
+test('custom top-level JS theme namespaces do not leak into overlapping parent namespaces', () => {
+  let theme = new Theme()
+  let design = buildDesignSystem(theme)
+
+  let { resolvedConfig, replacedThemeKeys } = resolveConfig(design, [
+    {
+      config: {
+        theme: {
+          fontSize: {
+            lg: '1.125rem',
+          },
+          colors: {
+            brand: {
+              500: '#3b82f6',
+            },
+          },
+          textStroke: {
+            red: 'red',
+          },
+        },
+      },
+      base: '/root',
+      reference: false,
+      src: undefined,
+    },
+  ])
+  applyConfigToTheme(design, resolvedConfig, replacedThemeKeys)
+
+  expect(theme.resolve('lg', ['--text'])).toEqual('1.125rem')
+  expect(theme.resolve('stroke-red', ['--text'])).toEqual(null)
+  expect(theme.resolve('red', ['--text-stroke'])).toEqual('red')
+  expect(theme.resolve('brand-500', ['--color'])).toEqual('#3b82f6')
+
+  expect(theme.keysInNamespaces(['--text'])).toEqual(['lg'])
+  expect(theme.namespace('--text')).toEqual(new Map([['lg', '1.125rem']]))
+  expect(theme.namespace('--text-stroke')).toEqual(new Map([['red', 'red']]))
+
+  // Clearing `--text` must not clear `--text-stroke-*`
+  theme.clearNamespace('--text', ThemeOptions.NONE)
+  expect(theme.resolve('lg', ['--text'])).toEqual(null)
+  expect(theme.resolve('red', ['--text-stroke'])).toEqual('red')
+
+  // Namespace registration is scoped to the Theme instance and does not leak
+  let otherTheme = new Theme()
+  otherTheme.add('--text-stroke-red', 'red')
+  expect(otherTheme.resolve('stroke-red', ['--text'])).toEqual('var(--text-stroke-red)')
+})
