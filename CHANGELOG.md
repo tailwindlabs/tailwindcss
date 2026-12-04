@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Canonicalization: don't replace an arbitrary variant that has a selector list in `:is(…)` with a custom variant that emits different CSS (e.g. `[&:is(.foo,.bar)]:flex` → `[.foo,.bar]:flex`, not `foo:flex` with `@custom-variant foo (&.foo, .bar)`) ([#20737](https://github.com/tailwindlabs/tailwindcss/pull/20737))
 - Ensure `before:`, `after:`, and custom variants that add declarations or use `@scope` are suggested in IntelliSense ([#20795](https://github.com/tailwindlabs/tailwindcss/pull/20795))
 - Ensure `@tailwindcss/webpack` and `@tailwindcss/turbopack` rebuild when a file changes that was just added with `@import`, `@config` or `@plugin` ([#20762](https://github.com/tailwindlabs/tailwindcss/pull/20762))
+- Ensure `@tailwindcss/postcss` rebuilds when a file changes that was just added with `@import`, `@config` or `@plugin` ([#20763](https://github.com/tailwindlabs/tailwindcss/pull/20763))
 
 ## [4.3.5] - 2026-11-06
 
