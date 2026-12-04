@@ -715,6 +715,24 @@ test('shadow utility default suggestions', async () => {
   expect(classNames).toContain('text-shadow')
 })
 
+test('`auto-cols-*` and `auto-rows-*` suggest bare spacing values', async () => {
+  let design = await loadDesignSystem()
+  let classNames = design.getClassList().map(([name]) => name)
+
+  expect(classNames).toContain('auto-cols-16')
+  expect(classNames).toContain('auto-rows-12')
+
+  // Bare values are not suggested without the multiplier-based spacing scale
+  design = await loadDesignSystem()
+  design.theme.clearNamespace('--spacing', ThemeOptions.NONE)
+  classNames = design.getClassList().map(([name]) => name)
+
+  expect(classNames).not.toContain('auto-cols-16')
+  expect(classNames).not.toContain('auto-rows-12')
+  expect(classNames).toContain('auto-cols-auto')
+  expect(classNames).toContain('auto-rows-auto')
+})
+
 test('Custom @utility and existing utility with names matching theme keys dont give duplicate results', async () => {
   let input = css`
     @theme reference {
