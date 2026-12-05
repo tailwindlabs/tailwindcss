@@ -2379,6 +2379,73 @@ describe('regressions', () => {
     let countAfter = keysSpy.mock.calls.length
     expect(countAfter).toBe(countBefore)
   })
+
+  test('does not insert a dash when printing or canonicalizing `@` utilities', async () => {
+    let designSystem = await __unstable__loadDesignSystem(
+      css`
+        @tailwind utilities;
+        @plugin './at-utility-plugin';
+      `,
+      {
+        base: __dirname,
+        async loadModule() {
+          return {
+            path: '',
+            base: __dirname,
+            module: plugin(({ matchUtilities }) => {
+              matchUtilities(
+                { '@px': (value) => ({ 'padding-inline': `${value}px` }) },
+                { values: { __BARE_VALUE__: (v: { value: string }) => v.value } as never },
+              )
+              matchUtilities(
+                { '@mt': (value) => ({ 'margin-top': `${value}px` }) },
+                { values: { __BARE_VALUE__: (v: { value: string }) => v.value } as never },
+              )
+              matchUtilities(
+                { '@-mt': (value) => ({ 'margin-top': `-${value}px` }) },
+                { values: { __BARE_VALUE__: (v: { value: string }) => v.value } as never },
+              )
+              matchUtilities(
+                {
+                  '@': (value) => ({
+                    [value.replace(/-\d+$/, '')]: value.match(/\d+$/)?.[0] ?? '0',
+                  }),
+                },
+                {
+                  values: {
+                    __BARE_VALUE__: (v: { value: string }) =>
+                      v.value.startsWith('--') ? v.value : undefined,
+                  } as never,
+                },
+              )
+            }),
+          }
+        },
+      },
+    )
+
+    expect(
+      designSystem.canonicalizeCandidates([
+        '@px-4',
+        '@--foo-4',
+        '@mt-16/24',
+        'hover:@px-4',
+        '@px-4!',
+        '@container',
+        '@[16px]',
+        '@(--foo)',
+      ]),
+    ).toEqual([
+      '@px-4',
+      '@--foo-4',
+      '@mt-16/24',
+      'hover:@px-4',
+      '@px-4!',
+      '@container',
+      '@[16px]',
+      '@(--foo)',
+    ])
+  })
 })
 
 describe('normalizeEscapes', () => {
