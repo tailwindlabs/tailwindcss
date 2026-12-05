@@ -808,3 +808,40 @@ test('matchUtilities discards internal only helpers from suggestions when using 
   expect(classNames).not.toContain('foo-__CSS_VALUES__')
   expect(classNames).not.toContain('bar-__CSS_VALUES__')
 })
+
+test('does not insert a dash for `@` utilities in completions', async () => {
+  let input = css`
+    @import 'tailwindcss/utilities';
+    @plugin "./plugin.js";
+  `
+
+  let design = await __unstable__loadDesignSystem(input, {
+    loadStylesheet: async (_, base) => ({
+      path: '',
+      base,
+      content: '@tailwind utilities;',
+    }),
+    loadModule: async () => ({
+      path: '',
+      base: '',
+      module: plugin(({ matchUtilities }) => {
+        matchUtilities(
+          { '@': (val) => ({ color: val }) },
+          {
+            values: {
+              red: 'red',
+              blue: 'blue',
+            },
+          },
+        )
+      }),
+    }),
+  })
+
+  let classNames = design.getClassList().map((e) => e[0])
+
+  expect(classNames).toContain('@red')
+  expect(classNames).toContain('@blue')
+  expect(classNames).not.toContain('@-red')
+  expect(classNames).not.toContain('@-blue')
+})
