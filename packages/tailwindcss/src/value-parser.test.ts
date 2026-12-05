@@ -167,6 +167,17 @@ describe('parse', () => {
     ])
   })
 
+  it('should keep a backslash at the end of the input', () => {
+    expect(parse('url(foo.png)\\')).toEqual([
+      {
+        kind: 'function',
+        value: 'url',
+        nodes: [{ kind: 'word', value: 'foo.png' }],
+      },
+      { kind: 'word', value: '\\' },
+    ])
+  })
+
   it('should not error when extra `)` was passed', () => {
     expect(parse('calc(1 + 2))')).toEqual([
       {
@@ -197,6 +208,10 @@ describe('toCss', () => {
     expect(toCss(parse('(min-width: 600px) and (max-width:theme(colors.red.500))'))).toBe(
       '(min-width: 600px) and (max-width:theme(colors.red.500))',
     )
+  })
+
+  it('keeps a backslash at the end of the input', () => {
+    expect(toCss(parse('url(foo.png)\\'))).toBe('url(foo.png)\\')
   })
 
   it('preserves multiple spaces', () => {
