@@ -178,6 +178,15 @@ function property(ident: string, initialValue?: string, syntax?: string) {
   ])
 }
 
+const CSS_WIDE_KEYWORDS = new Set([
+  'initial',
+  'inherit',
+  'revert',
+  'revert-layer',
+  'revert-rule',
+  'unset',
+])
+
 /**
  * Apply opacity to a color using `color-mix`.
  */
@@ -224,6 +233,10 @@ export function asColor(
   theme: Theme,
 ): string | null {
   if (!modifier) return value
+
+  // CSS-wide keywords like `inherit` are not colors, so they can't go inside
+  // `color-mix()` to apply the opacity modifier.
+  if (CSS_WIDE_KEYWORDS.has(value.toLowerCase())) return null
 
   if (modifier.kind === 'arbitrary') {
     return withAlpha(value, modifier.value)
