@@ -171,7 +171,13 @@ async function migratePostCSSJSConfig(configPath: string): Promise<{
 
     if (isTailwindCSSPlugin(line)) {
       didAddPostcssClient = true
-      newLines.push(line.replace('tailwindcss:', `'@tailwindcss/postcss':`))
+      // Keep the quotes of a quoted key, e.g. `"tailwindcss": {}`
+      newLines.push(
+        line.replace(/(['"]?)tailwindcss\1:/, (_, quote: string) => {
+          quote ||= "'"
+          return `${quote}@tailwindcss/postcss${quote}:`
+        }),
+      )
     } else if (isAutoprefixerPlugin(line)) {
       didRemoveAutoprefixer = true
     } else if (isPostCSSImportPlugin(line)) {
@@ -327,7 +333,7 @@ async function detectJSONConfigPath(base: string): Promise<null | string> {
 async function isSimplePostCSSConfig(configPath: string): Promise<boolean> {
   let content = await fs.readFile(configPath, 'utf-8')
   return (
-    content.includes('tailwindcss:') &&
+    /['"]?tailwindcss['"]?:/.test(content) &&
     !(
       content.includes('require') ||
       // Adding a space at the end to not match `'postcss-import'`
