@@ -69,6 +69,10 @@ export function isValidArbitrary(input: string, isDeclarationValue = false) {
 
     switch (char) {
       case BACKSLASH: {
+        // A `\` at the end escapes the `;`, `{` or `}` that comes after it in
+        // the CSS. E.g.: `[--x:red\]` becomes `--x: red\;`.
+        if (idx + 1 === len) return false
+
         let next = input.charCodeAt(idx + 1)
 
         // CSS reads `\/` as an escaped `/`, but PostCSS does not. So `\/*`
