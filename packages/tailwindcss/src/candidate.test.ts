@@ -2209,6 +2209,19 @@ it.each([
   // PostCSS reads `\/*` as a `\` and the start of a comment
   'bg-[\\/*]',
   'bg-[URL(a\\/*b)]',
+
+  // A `\` at the end escapes the `;`, `{` or `}` that comes after it in the CSS
+  'bg-[\\]',
+  'bg-[red\\]',
+  'bg-[url(a.png)\\]',
+  'bg-[\\\\\\]',
+  '[--x:red\\]',
+  '[color\\:red]',
+  'bg-red-500/[50%\\]',
+  'bg-(--x\\)',
+  'bg-red-500/(--x\\)',
+  '[.foo\\]:flex',
+  'data-[a\\]:flex',
 ])('should not parse invalid values: %s', (rawCandidate) => {
   let utilities = new Utilities()
   utilities.static('flex', () => [])
@@ -2256,6 +2269,16 @@ it('should not let a random arbitrary value comment out the CSS after it', async
     }
   }
 })
+
+it.each(['bg-[red\\\\]', 'bg-[\\\\]', 'bg-[red\\_]', '[--x:red\\\\]'])(
+  'should parse a value that ends with an escaped `\\` or `_`: %s',
+  (rawCandidate) => {
+    let utilities = new Utilities()
+    utilities.functional('bg', () => [])
+
+    expect(run(rawCandidate, { utilities })).not.toEqual([])
+  },
+)
 
 it('should parse a function name with an escaped `_`', () => {
   let utilities = new Utilities()
