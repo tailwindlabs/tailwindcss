@@ -1799,6 +1799,100 @@ test(
   },
 )
 
+// https://github.com/tailwindlabs/tailwindcss/issues/20808
+test(
+  `multi-environment builds compile shared CSS only once`,
+  {
+    fs: {
+      'package.json': json`
+        {
+          "type": "module",
+          "dependencies": {
+            "@tailwindcss/vite": "workspace:^",
+            "tailwindcss": "workspace:^"
+          },
+          "devDependencies": {
+            "vite": "^8"
+          }
+        }
+      `,
+      '.gitignore': txt`
+        node_modules/
+        dist/
+      `,
+      // In a multi-environment build (e.g. SvelteKit SSR + client) the same
+      // CSS file is transformed once per environment with identical inputs.
+      // The plugin caches the generated CSS across environments, so the
+      // compiler only runs once. A JS plugin that records every time it is
+      // loaded proves the compiler ran a single time.
+      'build.mjs': js`
+        import tailwindcss from '@tailwindcss/vite'
+        import { createBuilder } from 'vite'
+
+        let builder = await createBuilder({
+          configFile: false,
+          logLevel: 'error',
+          plugins: [tailwindcss()],
+          builder: { sharedPlugins: true },
+          environments: {
+            client: {
+              build: { outDir: 'dist/client' },
+            },
+            server: {
+              build: {
+                emitAssets: true,
+                outDir: 'dist/server',
+                rollupOptions: { input: './src/server.js' },
+              },
+            },
+          },
+        })
+
+        await builder.build(builder.environments.client)
+        await builder.build(builder.environments.server)
+      `,
+      'index.html': html`
+        <head>
+          <link rel="stylesheet" href="./src/index.css" />
+        </head>
+        <body>
+          <div class="underline">Hello, world!</div>
+        </body>
+      `,
+      'src/server.js': js`
+        import styles from './index.css?url'
+        console.log(styles)
+      `,
+      'src/plugin.js': js`
+        import fs from 'node:fs'
+        import plugin from 'tailwindcss/plugin'
+
+        fs.appendFileSync(new URL('./compile-count.txt', import.meta.url), 'compiled\\n')
+
+        export default plugin(function () {})
+      `,
+      'src/index.css': css`
+        @import 'tailwindcss';
+        @plugin './plugin.js';
+      `,
+    },
+  },
+  async ({ fs, exec, expect }) => {
+    await exec('node build.mjs')
+
+    // The compiler ran once, even though both environments transformed the
+    // same stylesheet.
+    expect(await fs.read('src/compile-count.txt')).toBe('compiled\n')
+
+    // Both environments still emit identical CSS.
+    let [clientCss] = await fs.glob('dist/client/**/*.css')
+    let [serverCss] = await fs.glob('dist/server/**/*.css')
+    expect(clientCss).toBeDefined()
+    expect(serverCss).toBeDefined()
+    expect(await fs.read(clientCss[0])).toBe(await fs.read(serverCss[0]))
+  },
+)
+
 // https://github.com/tailwindlabs/tailwindcss/issues/20501
 test(
   `finished builds don't keep their compilers in memory`,
