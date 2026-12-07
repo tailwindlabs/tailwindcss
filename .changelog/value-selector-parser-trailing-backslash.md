@@ -1,3 +1,3 @@
 ### Fixed
 
-- Don't print `undefined` when a value or selector ends with a backslash (e.g. `url(foo.png)\undefined` → `url(foo.png)\`)
+- Discard arbitrary values, properties, modifiers and variants that end with a `\` (e.g. `bg-[url(a.png)\]`), instead of generating CSS with `undefined` in it or a `\;` that hides the next declaration
