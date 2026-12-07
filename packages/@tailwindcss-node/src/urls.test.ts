@@ -173,14 +173,41 @@ test('empty URLs are left alone', async () => {
   expect(result).toContain('url(./foo/bar/image.jpg)')
 })
 
+test('URL rebasing preserves queries and fragments', async () => {
+  let result = await rewriteUrls({
+    root: '/root',
+    base: '/root/styles',
+    css: css`
+      .foo {
+        background: url(./image.svg?source=https://cdn.example/image.svg);
+        background: image-set('./image.svg#sprite//mark' 1x);
+        background: url('./image.svg?source=/icons/../mark.svg#sprite//mark');
+        background: url('./icons/?theme=dark');
+        background: url('./icons/..?theme=dark');
+      }
+    `,
+  })
+
+  expect(result).toMatchInlineSnapshot(`
+    ".foo {
+      background: url(./styles/image.svg?source=https://cdn.example/image.svg);
+      background: image-set(url('./styles/image.svg#sprite//mark') 1x);
+      background: url('./styles/image.svg?source=/icons/../mark.svg#sprite//mark');
+      background: url('./styles/icons/?theme=dark');
+      background: url('./styles/?theme=dark');
+    }
+    "
+  `)
+})
+
 test('cross-drive URLs preserve absolute path and avoid climbing across drives', async () => {
   let result = await rewriteUrls({
     root: 'C:/Users/app/entry',
     base: 'H:/tw-repro/app',
-    css: '.card { background-image: url("./images/probe.svg"); }',
+    css: '.card { background-image: url("./images/probe.svg#sprite//mark"); }',
   })
 
-  expect(result).toContain('url("H:/tw-repro/app/images/probe.svg")')
+  expect(result).toContain('url("H:/tw-repro/app/images/probe.svg#sprite//mark")')
 })
 
 test('URLs on the same Windows drive are rebased relatively even with differing drive letter case', async () => {
