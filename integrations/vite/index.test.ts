@@ -1867,7 +1867,7 @@ test(
         import fs from 'node:fs'
         import plugin from 'tailwindcss/plugin'
 
-        fs.appendFileSync(new URL('./compile-count.txt', import.meta.url), 'compiled\\n')
+        fs.appendFileSync(new URL('./compile-count.txt', import.meta.url), 'compiled;')
 
         export default plugin(function () {})
       `,
@@ -1882,7 +1882,7 @@ test(
 
     // The compiler ran once, even though both environments transformed the
     // same stylesheet.
-    expect(await fs.read('src/compile-count.txt')).toBe('compiled\n')
+    expect(await fs.read('src/compile-count.txt')).toBe('compiled;')
 
     // Both environments still emit identical CSS.
     let [clientCss] = await fs.glob('dist/client/**/*.css')
