@@ -209,6 +209,7 @@ describe('unreleased', () => {
       count: 4,
       sections: { Added: 2, Fixed: 2 },
       release: { version: '1.0.0', date: '2026-01-01' },
+      next: '1.0.1',
     })
   })
 
@@ -219,6 +220,7 @@ describe('unreleased', () => {
       count: 0,
       sections: {},
       release: { version: '1.0.0', date: '2026-01-01' },
+      next: '1.0.1',
     })
   })
 
@@ -229,6 +231,16 @@ describe('unreleased', () => {
       count: 1,
       sections: { Added: 1 },
       release: null,
+      next: null,
+    })
+  })
+
+  test('has no next patch version after a prerelease', () => {
+    let changelog = CHANGELOG.replaceAll('1.0.0', '2.0.0-beta.1')
+
+    expect(unreleased(changelog, [])).toMatchObject({
+      release: { version: '2.0.0-beta.1', date: '2026-01-01' },
+      next: null,
     })
   })
 
@@ -248,6 +260,7 @@ describe('unreleased', () => {
       count: 2,
       sections: { Added: 1, Fixed: 1 },
       release: { version: '1.0.0', date: '2026-01-01' },
+      next: '1.0.1',
     })
   })
 })

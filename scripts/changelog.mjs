@@ -10,7 +10,7 @@
 //   node ./scripts/changelog.mjs compile                   Move the fragments into `[Unreleased]` of `CHANGELOG.md`
 //   node ./scripts/changelog.mjs check                     Validate the fragments
 //   node ./scripts/changelog.mjs release <version> [date]  Move the fragments into a `## [<version>] - <date>` section
-//   node ./scripts/changelog.mjs unreleased                Print the number of unreleased entries, and the last release, as JSON
+//   node ./scripts/changelog.mjs unreleased                Print the number of unreleased entries, the last release, and the next patch version, as JSON
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -72,8 +72,8 @@ export function release(changelog, fragments, { version, date }) {
 }
 
 // The number of entries in `[Unreleased]` and in the fragments, in total and
-// for each section, and the last release. The "Compile changelog" workflow uses
-// this to remind the maintainers to release.
+// for each section, the last release, and the next patch version. The "Compile
+// changelog" workflow uses this to keep a release pull request up to date.
 export function unreleased(changelog, fragments) {
   let { sections, tail } = compile(changelog, fragments)
 
@@ -84,10 +84,14 @@ export function unreleased(changelog, fragments) {
 
   let last = /^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})\s*$/m.exec(tail)
 
+  // Only a stable release has a next patch version, e.g. `4.3.5` → `4.3.6`
+  let patch = last && /^(\d+)\.(\d+)\.(\d+)$/.exec(last[1])
+
   return {
     count: Object.values(counts).reduce((total, count) => total + count, 0),
     sections: counts,
     release: last ? { version: last[1], date: last[2] } : null,
+    next: patch ? `${patch[1]}.${patch[2]}.${Number(patch[3]) + 1}` : null,
   }
 }
 
