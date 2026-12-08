@@ -498,8 +498,12 @@ impl Scanner {
         }
 
         // Globs are derived from the sources, the extensions and the entries of the scanned
-        // directories, so the cached globs stay valid while none of those changed.
-        if self.dir_mtimes != previous_dir_mtimes || self.extensions != previous_extensions {
+        // directories, so the cached globs stay valid while none of those changed. Without an
+        // mtime we can't tell whether the entries of a directory changed.
+        if self.dir_mtimes != previous_dir_mtimes
+            || self.extensions != previous_extensions
+            || self.dir_mtimes.values().any(Option::is_none)
+        {
             self.globs = None;
         }
 
