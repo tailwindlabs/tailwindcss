@@ -397,9 +397,8 @@ impl Scanner {
 
         // Fresh state
         self.files.clear();
-        self.dirs.clear();
-        self.extensions.clear();
-        self.globs = None;
+        let previous_dirs = std::mem::take(&mut self.dirs);
+        let previous_extensions = std::mem::take(&mut self.extensions);
 
         // Cache canonicalized folders in case a file itself is not symlinked, but any of the parent
         // folders are symlinked.
@@ -490,6 +489,12 @@ impl Scanner {
                     }
                 }
             }
+        }
+
+        // Globs are derived from the sources, folders and extensions only, so the
+        // cached globs stay valid unless a folder or extension was added or removed.
+        if self.dirs != previous_dirs || self.extensions != previous_extensions {
+            self.globs = None;
         }
 
         // Ensure `mtimes` don't include stale files
