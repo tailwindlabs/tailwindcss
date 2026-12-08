@@ -1687,6 +1687,74 @@ mod scanner {
     }
 
     #[test]
+    fn it_should_add_new_extensions_to_scanned_globs() {
+        let dir = tempdir().unwrap().into_path();
+
+        let _ = Command::new("git").arg("init").current_dir(&dir).output();
+
+        create_files_in(&dir, &[("src/index.html", "content-['src/index.html']")]);
+
+        let mut scanner = Scanner::new(vec![public_source_entry_from_pattern(
+            dir.clone(),
+            "@source '**/*'",
+        )]);
+
+        scanner.scan();
+
+        let globs = scanned_globs(&mut scanner, &dir);
+        assert!(!globs.iter().any(|glob| glob.contains(",foo,")));
+
+        create_files_in(&dir, &[("src/index.foo", "content-['src/index.foo']")]);
+
+        scanner.scan();
+
+        let globs = scanned_globs(&mut scanner, &dir);
+        assert!(globs
+            .iter()
+            .any(|glob| glob.starts_with("src/**/*") && glob.contains(",foo,")));
+    }
+
+    #[test]
+    fn it_should_update_scanned_globs_when_an_ignored_directory_is_added() {
+        let dir = tempdir().unwrap().into_path();
+
+        let _ = Command::new("git").arg("init").current_dir(&dir).output();
+
+        create_files_in(
+            &dir,
+            &[
+                (".gitignore", "src/generated\n"),
+                ("src/index.html", "content-['src/index.html']"),
+                ("src/components/a.html", "content-['src/components/a.html']"),
+            ],
+        );
+
+        let mut scanner = Scanner::new(vec![public_source_entry_from_pattern(
+            dir.clone(),
+            "@source '**/*'",
+        )]);
+
+        scanner.scan();
+
+        let globs = scanned_globs(&mut scanner, &dir);
+        assert!(globs.iter().any(|glob| glob.starts_with("src/**/*")));
+
+        create_files_in(&dir, &[("src/generated/out.html", "content-['out.html']")]);
+
+        scanner.scan();
+
+        let mut fresh_scanner = Scanner::new(vec![public_source_entry_from_pattern(
+            dir.clone(),
+            "@source '**/*'",
+        )]);
+        fresh_scanner.scan();
+
+        let globs = scanned_globs(&mut scanner, &dir);
+        assert!(!globs.iter().any(|glob| glob.starts_with("src/**/*")));
+        assert_eq!(globs, scanned_globs(&mut fresh_scanner, &dir));
+    }
+
+    #[test]
     fn it_should_track_files_scanned_by_the_last_scan() {
         let dir = tempdir().unwrap().into_path();
 
