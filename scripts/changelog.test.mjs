@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import url from 'node:url'
 import { describe, expect, onTestFinished, test } from 'vitest'
-import { loadFragments, preview, release } from './changelog.mjs'
+import { loadFragments, preview, release, unreleased } from './changelog.mjs'
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
 
@@ -195,6 +195,60 @@ describe('release', () => {
       'CHANGELOG.md already has a `## [1.0.0]` section.',
     )
     expect(() => release(empty, [], options)).toThrowError('There are no changes to release.')
+  })
+})
+
+describe('unreleased', () => {
+  test('counts the entries of `[Unreleased]` and of the fragments, and finds the last release', () => {
+    let fragments = [
+      { file: '.changelog/a.md', content: '### Added\n\n- Add a feature\n- Add another feature\n' },
+      { file: '.changelog/b.md', content: '### Fixed\n\n- Fix a bug\n' },
+    ]
+
+    expect(unreleased(CHANGELOG, fragments)).toEqual({
+      count: 4,
+      sections: { Added: 2, Fixed: 2 },
+      release: { version: '1.0.0', date: '2026-01-01' },
+    })
+  })
+
+  test('counts nothing for `- Nothing yet!`', () => {
+    let changelog = CHANGELOG.replace(/### Fixed\n\n- Fix an existing bug.*\n/, '- Nothing yet!\n')
+
+    expect(unreleased(changelog, [])).toEqual({
+      count: 0,
+      sections: {},
+      release: { version: '1.0.0', date: '2026-01-01' },
+    })
+  })
+
+  test('has no release before the first release', () => {
+    let changelog = '# Changelog\n\n## [Unreleased]\n\n### Added\n\n- Add everything\n'
+
+    expect(unreleased(changelog, [])).toEqual({
+      count: 1,
+      sections: { Added: 1 },
+      release: null,
+    })
+  })
+
+  test('`unreleased` prints the result as JSON', () => {
+    let dir = tmpdir()
+
+    write(
+      dir,
+      'scripts/changelog.mjs',
+      fs.readFileSync(path.join(__dirname, 'changelog.mjs'), 'utf8'),
+    )
+    write(dir, 'CHANGELOG.md', CHANGELOG)
+    write(dir, '.changelog/README.md', '# Changelog fragments\n')
+    write(dir, '.changelog/feature.md', '### Added\n\n- Add a feature\n')
+
+    expect(JSON.parse(node(dir, ['scripts/changelog.mjs', 'unreleased']))).toEqual({
+      count: 2,
+      sections: { Added: 1, Fixed: 1 },
+      release: { version: '1.0.0', date: '2026-01-01' },
+    })
   })
 })
 
