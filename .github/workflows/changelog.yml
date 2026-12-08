@@ -1,17 +1,15 @@
 name: Compile changelog
 
-# After a merge into `main` that adds a fragment to `.changelog/`, move the entries of the fragments
-# into the `[Unreleased]` section of `CHANGELOG.md`, and push the result to `main`. Then open, update
-# or close the issue that reminds us to release.
+# After each merge into `main`, move the entries of the fragments in `.changelog/` into the
+# `[Unreleased]` section of `CHANGELOG.md`, and push the result to `main`. Then keep a draft release
+# pull request up to date, once enough entries wait for a release.
 
 on:
+  # Each merge, not only those with a fragment: the release pull request is a copy of the latest
+  # `main`, so it can merge at any time. This also runs after a release, which moves the entries out
+  # of `[Unreleased]`. The `compile` job makes no commit when there are no fragments.
   push:
     branches: [main]
-    paths:
-      - '.changelog/**'
-      # A release moves the entries out of `[Unreleased]`, which closes the reminder. There are no
-      # fragments to compile then, so the `compile` job doesn't push.
-      - 'CHANGELOG.md'
   workflow_dispatch:
 
 permissions:
@@ -19,9 +17,12 @@ permissions:
 
 env:
   NODE_VERSION: 24
-  # Open an issue, assigned to this user, when `[Unreleased]` has this many entries
-  RELEASE_REMINDER_THRESHOLD: 10
-  RELEASE_REMINDER_ASSIGNEE: RobinMalfait
+  PNPM_VERSION: '11.9.0'
+  # Open a draft release pull request, assigned to this user, when `[Unreleased]` has this many
+  # entries. Close it when it has fewer.
+  RELEASE_PR_THRESHOLD: 10
+  RELEASE_PR_ASSIGNEE: RobinMalfait
+  RELEASE_PR_BRANCH: release/next
 
 # Don't cancel a run that is about to push. The next run compiles all fragments that are left.
 concurrency:
@@ -85,23 +86,26 @@ jobs:
 
           exit 1
 
-  remind:
+  release-pr:
     needs: compile
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
-    name: Remind to release
-
-    permissions:
-      contents: read
-      issues: write
+    name: Update the release pull request
 
     steps:
-      # The latest `main`, with the push of the `compile` job
+      # The latest `main`, with the push of the `compile` job. The `release` command finds the pull
+      # request of each fragment that is left in the history.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           ref: main
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          version: ${{ env.PNPM_VERSION }}
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
@@ -109,54 +113,77 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
 
-      - name: Open, update or close the reminder
+      # Each run rebuilds the branch from the latest `main`, so it never conflicts with the next
+      # compile commit. `CHANGELOG_TOKEN` pushes and opens the pull request, because those of
+      # `GITHUB_TOKEN` start no workflows, and the release pull request needs CI.
+      - name: Open, update or close the release pull request
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CHANGELOG_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          MARKER: '<!-- release-reminder -->'
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: |
           status=$(node ./scripts/changelog.mjs unreleased)
           count=$(jq -r '.count' <<< "$status")
-          version=$(jq -r '.release.version // empty' <<< "$status")
-          date=$(jq -r '.release.date // empty' <<< "$status")
+          previous=$(jq -r '.release.version // empty' <<< "$status")
           repo_url="$GITHUB_SERVER_URL/$GH_REPO"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
 
-          # The open issue that this workflow opened, with the marker in its body. The search API
-          # can lag behind, and a label may not exist, so list the issues of the bot instead.
-          issues=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
-            --jq '.[] | select(.pull_request == null and ((.body // "") | contains(env.MARKER))) | .number')
-          issue=${issues%%$'\n'*}
+          # The open release pull request, from the branch in this repository
+          open_pr=$(gh pr list --head "$RELEASE_PR_BRANCH" --state open --json number,title,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0] // empty | "\(.number) \(.title)"')
+          pr=${open_pr%% *}
+          title=${open_pr#* }
 
-          if (( count < RELEASE_REMINDER_THRESHOLD )); then
-            if [[ -n "$issue" ]]; then
-              gh issue close "$issue" --reason completed \
-                --comment "\`[Unreleased]\` in \`CHANGELOG.md\` has $count entries now, fewer than $RELEASE_REMINDER_THRESHOLD.${version:+ The last release is v$version.}"
+          if (( count < RELEASE_PR_THRESHOLD )); then
+            if [[ -n "$pr" ]]; then
+              gh pr close "$pr" --delete-branch \
+                --comment "\`[Unreleased]\` in \`CHANGELOG.md\` has $count entries now, fewer than $RELEASE_PR_THRESHOLD.${previous:+ The last release is v$previous.}"
             else
-              echo "There are $count unreleased entries, fewer than $RELEASE_REMINDER_THRESHOLD."
+              echo "There are $count unreleased entries, fewer than $RELEASE_PR_THRESHOLD."
             fi
             exit 0
           fi
 
-          title="Release pending: $count unreleased changelog entries"
-          since=""
-          if [[ -n "$version" ]]; then
-            title="$title since v$version"
-            since=" since [v$version]($repo_url/releases/tag/v$version), released on $date"
+          # Keep the version in the title of the open pull request, so a change to it (e.g. to a
+          # minor version) sticks. Otherwise, release the next patch version.
+          version=$(jq -r '.next // empty' <<< "$status")
+          if [[ "$title" =~ ([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?) ]]; then
+            version=${BASH_REMATCH[1]}
+          fi
+          if [[ -z "$version" ]]; then
+            echo "::error::There is no next patch version after v$previous. Open the release pull request with the version as its title."
+            exit 1
           fi
 
-          body="$RUNNER_TEMP/release-reminder.md"
+          # `version-packages` formats the `package.json` files with Prettier
+          pnpm --filter='!./playgrounds/*' install --frozen-lockfile
+
+          # The same changes as a release by hand, e.g. `4.3.4 (#20447)`
+          lease=$(git ls-remote "$remote" "refs/heads/$RELEASE_PR_BRANCH" | cut -f1)
+          git switch --quiet -C "$RELEASE_PR_BRANCH"
+          node ./scripts/changelog.mjs release "$version"
+          pnpm run version-packages "$version"
+          git add --all CHANGELOG.md .changelog crates packages
+          git commit --quiet -m "$version"
+          git push --quiet --force-with-lease="refs/heads/$RELEASE_PR_BRANCH:$lease" "$remote" "HEAD:refs/heads/$RELEASE_PR_BRANCH"
+
+          body="$RUNNER_TEMP/release-pr.md"
           {
-            echo "$MARKER"
-            echo
-            echo "\`[Unreleased]\` in [\`CHANGELOG.md\`]($repo_url/blob/main/CHANGELOG.md#unreleased) has **$count** entries$since:"
+            echo "Release v$version, with **$count** changelog entries${previous:+ since [v$previous]($repo_url/releases/tag/v$previous)}:"
             echo
             jq -r '.sections | to_entries[] | "- \(.key): \(.value)"' <<< "$status"
             echo
-            echo "<sub>The [Compile changelog]($repo_url/actions/workflows/changelog.yml) workflow opened this issue when \`[Unreleased]\` reached $RELEASE_REMINDER_THRESHOLD entries. It updates the count after each merge with a changelog entry, and closes this issue after the next release.</sub>"
+            echo "The entries are in \`CHANGELOG.md\`, in the changes of this pull request."
+            echo
+            echo "<sub>The [Compile changelog]($repo_url/actions/workflows/changelog.yml) workflow rebuilds this pull request from \`main\` after each merge. To release another version, change the title (e.g. to \`4.4.0\`). Run the workflow to apply it, and to set today's date in \`CHANGELOG.md\` before you merge. Like each merge, merging this pull request publishes an insiders build. The \`v$version\` tag starts the release.</sub>"
           } > "$body"
 
-          if [[ -n "$issue" ]]; then
-            gh issue edit "$issue" --title "$title" --body-file "$body"
+          if [[ -n "$pr" ]]; then
+            gh pr edit "$pr" --title "$version" --body-file "$body"
           else
-            gh issue create --title "$title" --body-file "$body" --assignee "$RELEASE_REMINDER_ASSIGNEE"
+            gh pr create --draft --base main --head "$RELEASE_PR_BRANCH" --title "$version" \
+              --body-file "$body" --assignee "$RELEASE_PR_ASSIGNEE"
           fi
