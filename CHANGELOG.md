@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Discard arbitrary values, properties, modifiers and variants that end with a `\` (e.g. `bg-[url(a.png)\]`), instead of generating CSS with `undefined` in it or a `\;` that hides the next declaration ([#20805](https://github.com/tailwindlabs/tailwindcss/pull/20805))
 - Upgrade: migrate PostCSS configs that quote the `tailwindcss` plugin name, e.g. `"tailwindcss": {}` ([#20807](https://github.com/tailwindlabs/tailwindcss/pull/20807))
 - Preserve query strings and fragments when rebasing asset URLs in imported stylesheets ([#20803](https://github.com/tailwindlabs/tailwindcss/pull/20803))
+- Improve `@tailwindcss/vite` build performance by generating and optimizing the CSS of a stylesheet only once for all environments that share the plugin (e.g. the client and SSR builds of SvelteKit) ([#20810](https://github.com/tailwindlabs/tailwindcss/pull/20810))
 
 ## [4.3.5] - 2026-11-06
 
