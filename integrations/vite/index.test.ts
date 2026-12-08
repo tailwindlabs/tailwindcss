@@ -1896,6 +1896,68 @@ describe.each([['6.0.0'], ['^6'], ['^7'], ['^8']])('Using Vite %s', (version) =>
   )
 })
 
+describe.each([['5.2.0'], ['^8']])('Using Vite %s', (version) => {
+  test(
+    `builds that run again with the same plugin instance don't reuse the CSS of an earlier build`,
+    {
+      fs: {
+        'package.json': json`
+          {
+            "type": "module",
+            "dependencies": {
+              "@tailwindcss/vite": "workspace:^",
+              "tailwindcss": "workspace:^"
+            },
+            "devDependencies": {
+              "vite": "${version}"
+            }
+          }
+        `,
+        '.gitignore': txt`
+          node_modules/
+          dist/
+          # The build script contains the candidate that it adds later
+          build.mjs
+        `,
+        // A long-running process can build again with the same plugin instance.
+        // The stylesheet stays the same, but its candidates change.
+        'build.mjs': js`
+          import fs from 'node:fs/promises'
+          import tailwindcss from '@tailwindcss/vite'
+          import { build } from 'vite'
+
+          let plugins = tailwindcss()
+          await build({ configFile: false, logLevel: 'error', plugins: [plugins] })
+
+          let html = await fs.readFile('index.html', 'utf8')
+          await fs.writeFile('index.html', html.replace('underline', 'underline font-bold'))
+          await fs.rm('dist', { recursive: true, force: true })
+
+          await build({ configFile: false, logLevel: 'error', plugins: [plugins] })
+        `,
+        'index.html': html`
+          <head>
+            <link rel="stylesheet" href="./src/index.css" />
+          </head>
+          <body>
+            <div class="underline">Hello, world!</div>
+          </body>
+        `,
+        'src/index.css': css`@import 'tailwindcss';`,
+      },
+    },
+    async ({ fs, exec, expect }) => {
+      await exec('node build.mjs')
+
+      let files = await fs.glob('dist/**/*.css')
+      expect(files).toHaveLength(1)
+      let [filename] = files[0]
+
+      await fs.expectFileToContain(filename, [candidate`underline`, candidate`font-bold`])
+    },
+  )
+})
+
 // https://github.com/tailwindlabs/tailwindcss/issues/20501
 test(
   `finished builds don't keep their compilers in memory`,
