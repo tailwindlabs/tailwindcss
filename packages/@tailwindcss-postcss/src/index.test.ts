@@ -1,5 +1,14 @@
 import dedent from 'dedent'
-import { mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'path'
 import postcss from 'postcss'
@@ -573,6 +582,37 @@ describe('files that a full rebuild finds for the first time', () => {
     let failed = await processor.process(await readFile(from, 'utf8'), { from })
     expect(failed.warnings().length).toBeGreaterThan(0)
     expect(dependencies(failed)).toEqual(['buttons.css'])
+  })
+
+  // https://github.com/tailwindlabs/tailwindcss/issues/20801
+  test('imports through a symlinked package are reported by the symlink path too', async () => {
+    // A package reached through a symlink, like pnpm lays out `node_modules`.
+    await mkdir(path.join(dir, 'vendor', 'v1'), { recursive: true })
+    await writeFile(path.join(dir, 'vendor', 'v1', 'index.css'), `.marker { color: red; }`)
+    await mkdir(path.join(dir, 'node_modules'))
+    await symlink(
+      path.join(dir, 'vendor', 'v1'),
+      path.join(dir, 'node_modules', 'dep-css'),
+      'junction',
+    )
+
+    let from = path.join(dir, 'index.css')
+    await writeFile(from, `@import 'dep-css';\n@tailwind utilities source('./src');`)
+
+    let processor = postcss([tailwindcss({ base: dir, optimize: false })])
+    let result = await processor.process(await readFile(from, 'utf8'), { from })
+
+    expect(result.css).toContain('.marker')
+
+    let files = result.messages
+      .filter((message) => message.type === 'dependency')
+      .map((message) => message.file)
+
+    // The real path, so watchers keep working when the file itself changes.
+    expect(files).toContain(path.join(dir, 'vendor', 'v1', 'index.css'))
+    // The path through the symlink, so watchers notice when the package is
+    // upgraded and the symlink is repointed at a new directory.
+    expect(files).toContain(path.join(dir, 'node_modules', 'dep-css', 'index.css'))
   })
 })
 
