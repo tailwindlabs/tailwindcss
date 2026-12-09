@@ -422,6 +422,15 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
       return
     }
 
+    // A leading `-` has to be followed by a letter or another `-`, otherwise
+    // the property name is not valid. E.g.: `[-:T]` would generate `-: T;`.
+    if (charCode === DASH) {
+      let nextCharCode = baseWithoutModifier.charCodeAt(2)
+      if (nextCharCode !== DASH && !(nextCharCode >= LOWER_A && nextCharCode <= LOWER_Z)) {
+        return
+      }
+    }
+
     baseWithoutModifier = baseWithoutModifier.slice(1, -1)
 
     // Arbitrary properties consist of a property and a value separated by a
