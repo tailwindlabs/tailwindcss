@@ -247,7 +247,14 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
           }
 
           DEBUG && I.end('[@tailwindcss/vite] Generate CSS (serve)')
-          return result
+
+          // Without CSS source maps, return empty mappings instead of no map.
+          // Rolldown, which also bundles in dev with `experimental.bundledDev`,
+          // reads a missing map as broken and warns with `SOURCEMAP_BROKEN`.
+          return {
+            code: result.code,
+            map: result.map ?? { mappings: '' },
+          }
         },
       },
     },
