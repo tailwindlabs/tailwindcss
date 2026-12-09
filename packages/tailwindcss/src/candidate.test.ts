@@ -2222,6 +2222,12 @@ it.each([
   'bg-red-500/(--x\\)',
   '[.foo\\]:flex',
   'data-[a\\]:flex',
+
+  // A leading `-` in an arbitrary property has to be followed by a letter or
+  // another `-`. E.g. `new RegExp('[-:T]')` would otherwise generate `-: T;`.
+  '[-:T]',
+  '[-1:red]',
+  '[-.:red]',
 ])('should not parse invalid values: %s', (rawCandidate) => {
   let utilities = new Utilities()
   utilities.static('flex', () => [])
