@@ -7,10 +7,14 @@ import type { ValueFunctionNode } from './value-parser'
 import * as ValueParser from './value-parser'
 import { walk, WalkAction } from './walk'
 
+const BACKSLASH = 0x5c
 const COLON = 0x3a
 const DASH = 0x2d
 const LOWER_A = 0x61
 const LOWER_Z = 0x7a
+const UNDERSCORE = 0x5f
+const UPPER_A = 0x41
+const UPPER_Z = 0x5a
 const IS_VALID_NAMED_VALUE = /^[a-zA-Z0-9_.%-]+$/
 
 export type ArbitraryUtilityValue = {
@@ -422,11 +426,23 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
       return
     }
 
-    // A leading `-` has to be followed by a letter or another `-`, otherwise
-    // the property name is not valid. E.g.: `[-:T]` would generate `-: T;`.
+    // A leading `-` has to start an identifier, otherwise the property is not
+    // valid CSS. E.g.: `[-:T]` would generate `-: T;`.
+    //
+    // So another `-`, a letter, an `_`, an escape or a non-ASCII character has
+    // to follow it.
+    //
+    // See: https://www.w3.org/TR/css-syntax-3/#would-start-an-identifier
     if (charCode === DASH) {
       let nextCharCode = baseWithoutModifier.charCodeAt(2)
-      if (nextCharCode !== DASH && !(nextCharCode >= LOWER_A && nextCharCode <= LOWER_Z)) {
+      if (
+        nextCharCode !== DASH &&
+        nextCharCode !== UNDERSCORE &&
+        nextCharCode !== BACKSLASH &&
+        nextCharCode < 0x80 &&
+        !(nextCharCode >= LOWER_A && nextCharCode <= LOWER_Z) &&
+        !(nextCharCode >= UPPER_A && nextCharCode <= UPPER_Z)
+      ) {
         return
       }
     }
