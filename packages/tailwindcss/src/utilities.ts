@@ -5018,7 +5018,12 @@ export function createUtilities(theme: Theme) {
 
   spacingUtility(
     'leading',
-    ['--leading', '--spacing'],
+    // Only `--leading` is consulted for named values. The `--spacing`
+    // namespace is intentionally not a fallback here: it is only used for
+    // bare numeric values (via `handleBareValue` in `spacingUtility`), so a
+    // custom `--spacing-none` can no longer shadow the `none` static value.
+    // See https://github.com/tailwindlabs/tailwindcss/issues/19722
+    ['--leading'],
     (value) => [
       atRoot([property('--tw-leading')]),
       decl('--tw-leading', value),
