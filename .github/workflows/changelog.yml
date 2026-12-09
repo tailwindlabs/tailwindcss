@@ -1,15 +1,17 @@
 name: Compile changelog
 
-# After each merge into `main`, move the entries of the fragments in `.changelog/` into the
+# After a merge into `main` with a fragment, move the entries of the fragments in `.changelog/` into the
 # `[Unreleased]` section of `CHANGELOG.md`, and push the result to `main`. Then keep a draft release
 # pull request up to date, once enough entries wait for a release.
 
 on:
-  # Each merge, not only those with a fragment: the release pull request is a copy of the latest
-  # `main`, so it can merge at any time. This also runs after a release, which moves the entries out
-  # of `[Unreleased]`. The `compile` job makes no commit when there are no fragments.
+  # A merge with a fragment has entries to compile. A release changes `CHANGELOG.md` but not
+  # `.changelog/`, and must close the release pull request. The `compile` job makes no commit then.
   push:
     branches: [main]
+    paths:
+      - '.changelog/**'
+      - 'CHANGELOG.md'
   workflow_dispatch:
 
 permissions:
