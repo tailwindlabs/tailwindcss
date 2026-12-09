@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { __unstable__loadDesignSystem } from '.'
+import type { NamedUtilityValue } from './candidate'
 import { intersection, normalizeEscapes } from './canonicalize-candidates'
 import { cartesian } from './cartesian'
 import type { CanonicalizeOptions } from './intellisense'
@@ -2029,6 +2030,67 @@ describe('regressions', () => {
           rem: 16,
         }),
       ).toEqual(['boom-bad', 'safe', 'my-px'])
+    },
+  )
+
+  // https://github.com/tailwindlabs/tailwindcss/issues/20607
+  test(
+    'does not suggest a `-` after a `@` root when canonicalizing utilities',
+    { timeout },
+    async () => {
+      let designSystem = await __unstable__loadDesignSystem(
+        css`
+          @import 'tailwindcss';
+          @plugin "./plugin.js";
+        `,
+        {
+          async loadStylesheet(_, base) {
+            return {
+              base,
+              path: '',
+              content: '@tailwind utilities;',
+            }
+          },
+          async loadModule() {
+            return {
+              base: '',
+              path: '',
+              module: plugin(({ matchUtilities }) => {
+                matchUtilities(
+                  { '@px': (value) => ({ 'padding-inline': `${value}px` }) },
+                  { values: { __BARE_VALUE__: (v: NamedUtilityValue) => v.value } as any },
+                )
+                matchUtilities(
+                  {
+                    '@': (value) => ({
+                      [value.replace(/-\d+$/, '')]: value.match(/\d+$/)?.[0] ?? '0',
+                    }),
+                  },
+                  {
+                    values: {
+                      __BARE_VALUE__: (v: NamedUtilityValue) =>
+                        v.value.startsWith('--') ? v.value : undefined,
+                    } as any,
+                  },
+                )
+              }),
+            }
+          },
+        },
+      )
+
+      // The `@` root reading of each candidate must print back as the
+      // candidate it was parsed from, so no canonical form is suggested.
+      expect(designSystem.canonicalizeCandidates(['@px-4'])).toEqual(['@px-4'])
+      expect(designSystem.canonicalizeCandidates(['@--foo-4'])).toEqual(['@--foo-4'])
+
+      // And the suggested forms must compile to the same CSS as the input.
+      for (let candidate of ['@px-4', '@--foo-4']) {
+        let [canonical] = designSystem.canonicalizeCandidates([candidate])
+        expect(designSystem.candidatesToCss([canonical])).toEqual(
+          designSystem.candidatesToCss([candidate]),
+        )
+      }
     },
   )
 
