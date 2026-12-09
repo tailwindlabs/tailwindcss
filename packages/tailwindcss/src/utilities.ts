@@ -534,8 +534,9 @@ export function createUtilities(theme: Theme) {
     })
 
     suggest(classRoot, () => [
+      'inherit',
       {
-        values: ['current', 'inherit', 'transparent'],
+        values: ['current', 'transparent'],
         valueThemeKeys: desc.themeKeys,
         modifierThemeKeys: ['--opacity'],
         modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -2505,16 +2506,17 @@ export function createUtilities(theme: Theme) {
       })
 
       suggest(classRoot, () => [
+        'inherit',
         {
-          values: ['current', 'inherit', 'transparent'],
+          values: ['current', 'transparent'],
           valueThemeKeys: ['--border-color', '--color'],
           modifierThemeKeys: ['--opacity'],
           modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
-          hasDefaultValue: true,
         },
         {
           values: ['0', '2', '4', '8'],
           valueThemeKeys: ['--border-width'],
+          hasDefaultValue: true,
         },
       ])
     }
@@ -2976,8 +2978,9 @@ export function createUtilities(theme: Theme) {
   })
 
   suggest('bg', () => [
+    'inherit',
     {
-      values: ['current', 'inherit', 'transparent'],
+      values: ['current', 'transparent'],
       valueThemeKeys: ['--background-color', '--color'],
       modifierThemeKeys: ['--opacity'],
       modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -3056,8 +3059,9 @@ export function createUtilities(theme: Theme) {
     })
 
     suggest(classRoot, () => [
+      'inherit',
       {
-        values: ['current', 'inherit', 'transparent'],
+        values: ['current', 'transparent'],
         valueThemeKeys: ['--background-color', '--color'],
         modifierThemeKeys: ['--opacity'],
         modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -3324,8 +3328,9 @@ export function createUtilities(theme: Theme) {
     })
 
     suggest(classRoot, () => [
+      'inherit',
       {
-        values: ['current', 'inherit', 'transparent'],
+        values: ['current', 'transparent'],
         valueThemeKeys: ['--background-color', '--color'],
         modifierThemeKeys: ['--opacity'],
         modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -3348,8 +3353,9 @@ export function createUtilities(theme: Theme) {
       },
 
       // Colors
+      'inherit',
       {
-        values: ['current', 'inherit', 'transparent'],
+        values: ['current', 'transparent'],
         valueThemeKeys: ['--background-color', '--color'],
         modifierThemeKeys: ['--opacity'],
         modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -3863,8 +3869,9 @@ export function createUtilities(theme: Theme) {
   })
 
   suggest('fill', () => [
+    'inherit',
     {
-      values: ['current', 'inherit', 'transparent'],
+      values: ['current', 'transparent'],
       valueThemeKeys: ['--fill', '--color'],
       modifierThemeKeys: ['--opacity'],
       modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -3919,8 +3926,9 @@ export function createUtilities(theme: Theme) {
   })
 
   suggest('stroke', () => [
+    'inherit',
     {
-      values: ['current', 'inherit', 'transparent'],
+      values: ['current', 'transparent'],
       valueThemeKeys: ['--stroke', '--color'],
       modifierThemeKeys: ['--opacity'],
       modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -4177,8 +4185,9 @@ export function createUtilities(theme: Theme) {
   })
 
   suggest('decoration', () => [
+    'inherit',
     {
-      values: ['current', 'inherit', 'transparent'],
+      values: ['current', 'transparent'],
       valueThemeKeys: ['--text-decoration-color', '--color'],
       modifierThemeKeys: ['--opacity'],
       modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -4767,8 +4776,9 @@ export function createUtilities(theme: Theme) {
     })
 
     suggest('drop-shadow', () => [
+      'inherit',
       {
-        values: ['current', 'inherit', 'transparent'],
+        values: ['current', 'transparent'],
         valueThemeKeys: ['--drop-shadow-color', '--color'],
         modifierThemeKeys: ['--opacity'],
         modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -5225,16 +5235,17 @@ export function createUtilities(theme: Theme) {
     })
 
     suggest('outline', () => [
+      'inherit',
       {
-        values: ['current', 'inherit', 'transparent'],
+        values: ['current', 'transparent'],
         valueThemeKeys: ['--outline-color', '--color'],
         modifierThemeKeys: ['--opacity'],
         modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
-        hasDefaultValue: true,
       },
       {
         values: ['0', '1', '2', '4', '8'],
         valueThemeKeys: ['--outline-width'],
+        hasDefaultValue: true,
       },
     ])
 
@@ -5416,8 +5427,9 @@ export function createUtilities(theme: Theme) {
   })
 
   suggest('text', () => [
+    'inherit',
     {
-      values: ['current', 'inherit', 'transparent'],
+      values: ['current', 'transparent'],
       valueThemeKeys: ['--text-color', '--color'],
       modifierThemeKeys: ['--opacity'],
       modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -5544,8 +5556,9 @@ export function createUtilities(theme: Theme) {
   })
 
   suggest('text-shadow', () => [
+    'inherit',
     {
-      values: ['current', 'inherit', 'transparent'],
+      values: ['current', 'transparent'],
       valueThemeKeys: ['--text-shadow-color', '--color'],
       modifierThemeKeys: ['--opacity'],
       modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -5703,8 +5716,9 @@ export function createUtilities(theme: Theme) {
     })
 
     suggest('shadow', () => [
+      'inherit',
       {
-        values: ['current', 'inherit', 'transparent'],
+        values: ['current', 'transparent'],
         valueThemeKeys: ['--box-shadow-color', '--color'],
         modifierThemeKeys: ['--opacity'],
         modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -5836,8 +5850,9 @@ export function createUtilities(theme: Theme) {
     })
 
     suggest('inset-shadow', () => [
+      'inherit',
       {
-        values: ['current', 'inherit', 'transparent'],
+        values: ['current', 'transparent'],
         valueThemeKeys: ['--box-shadow-color', '--color'],
         modifierThemeKeys: ['--opacity'],
         modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -5917,8 +5932,9 @@ export function createUtilities(theme: Theme) {
     })
 
     suggest('ring', () => [
+      'inherit',
       {
-        values: ['current', 'inherit', 'transparent'],
+        values: ['current', 'transparent'],
         valueThemeKeys: ['--ring-color', '--color'],
         modifierThemeKeys: ['--opacity'],
         modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -5991,8 +6007,9 @@ export function createUtilities(theme: Theme) {
     })
 
     suggest('inset-ring', () => [
+      'inherit',
       {
-        values: ['current', 'inherit', 'transparent'],
+        values: ['current', 'transparent'],
         valueThemeKeys: ['--ring-color', '--color'],
         modifierThemeKeys: ['--opacity'],
         modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
@@ -6059,8 +6076,9 @@ export function createUtilities(theme: Theme) {
   }
 
   suggest('ring-offset', () => [
+    'inherit',
     {
-      values: ['current', 'inherit', 'transparent'],
+      values: ['current', 'transparent'],
       valueThemeKeys: ['--ring-offset-color', '--color'],
       modifierThemeKeys: ['--opacity'],
       modifiers: Array.from({ length: 21 }, (_, index) => `${index * 5}`),
