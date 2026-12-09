@@ -1,6 +1,20 @@
 import remapping from '@jridgewell/remapping'
-import { Features, transform } from 'lightningcss'
 import MagicString from 'magic-string'
+import { createRequire } from 'node:module'
+
+// `lightningcss` is loaded lazily, only when `optimize()` runs, so importing
+// this module does not require the native binding to exist. This keeps
+// `optimize: false` builds working on platforms without a lightningcss
+// binding. See https://github.com/tailwindlabs/tailwindcss/issues/20628
+type LightningCss = typeof import('lightningcss')
+
+let lightningcss: LightningCss | null = null
+function loadLightningCss(): LightningCss {
+  if (!lightningcss) {
+    lightningcss = createRequire(import.meta.url)('lightningcss') as LightningCss
+  }
+  return lightningcss
+}
 
 export interface OptimizeOptions {
   /**
@@ -30,6 +44,8 @@ export function optimize(
   input: string,
   { file = 'input.css', minify = false, map }: OptimizeOptions = {},
 ): TransformResult {
+  let { Features, transform } = loadLightningCss()
+
   function optimize(code: Buffer | Uint8Array, map: string | undefined) {
     return transform({
       filename: file,
