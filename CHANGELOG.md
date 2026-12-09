@@ -59,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Upgrade: migrate PostCSS configs that quote the `tailwindcss` plugin name, e.g. `"tailwindcss": {}` ([#20807](https://github.com/tailwindlabs/tailwindcss/pull/20807))
 - Preserve query strings and fragments when rebasing asset URLs in imported stylesheets ([#20803](https://github.com/tailwindlabs/tailwindcss/pull/20803))
 - Improve `@tailwindcss/vite` build performance by generating and optimizing the CSS of a stylesheet only once for all environments that share the plugin (e.g. the client and SSR builds of SvelteKit) ([#20810](https://github.com/tailwindlabs/tailwindcss/pull/20810))
+- Ignore arbitrary properties with an invalid name that starts with a `-` (e.g. `[-:T]` from `new RegExp('[-:T]')` no longer generates `-: T;`) ([#20654](https://github.com/tailwindlabs/tailwindcss/issues/20654))
 
 ## [4.3.5] - 2026-11-06
 
