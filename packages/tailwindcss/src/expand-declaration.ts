@@ -92,6 +92,26 @@ let LOGICAL_EXPANSION_MAP: Record<string, string[]> = {
   'border-inline-width': ['border-left-width', 'border-right-width'],
 }
 
+// All the properties that `expandDeclaration` can expand the property to, or
+// `null` if the property is never expanded.
+let EXPANDED_PROPERTIES = new Map<string, Set<string>>()
+for (let map of [VARIADIC_EXPANSION_MAP, VARIADIC_LOGICAL_EXPANSION_MAP]) {
+  for (let [property, variants] of Object.entries(map)) {
+    let expanded = new Set<string>()
+    for (let pairs of Object.values(variants)) {
+      for (let [prop] of pairs) expanded.add(prop)
+    }
+    EXPANDED_PROPERTIES.set(property, expanded)
+  }
+}
+for (let [property, props] of Object.entries(LOGICAL_EXPANSION_MAP)) {
+  EXPANDED_PROPERTIES.set(property, new Set(props))
+}
+
+export function expandedProperties(property: string): Set<string> | null {
+  return EXPANDED_PROPERTIES.get(property) ?? null
+}
+
 export function expandDeclaration(
   node: Extract<AstNode, { kind: 'declaration' }>,
   options: SignatureFeatures,
