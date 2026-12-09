@@ -169,6 +169,20 @@ async function loadStylesheet(
 
   onDependency(resolvedPath)
 
+  // Also report the path as resolved before symlinks are followed. Under
+  // pnpm a package stylesheet is reached through a symlink, and when the
+  // package is upgraded the symlink is repointed to a new directory while the
+  // real path stays put. A bundler watching only the real path then keeps
+  // serving the old CSS. Reporting the unresolved path too lets it notice the
+  // repoint. Best-effort: the import already resolved, so a failure here must
+  // not break the build.
+  let unresolvedPath = await resolveCssId(id, base, cssResolver, cssResolverUnresolved).catch(
+    () => undefined,
+  )
+  if (unresolvedPath && unresolvedPath !== resolvedPath) {
+    onDependency(unresolvedPath)
+  }
+
   let file = await fsPromises.readFile(resolvedPath, 'utf-8')
   return {
     path: resolvedPath,
@@ -210,10 +224,25 @@ const cssResolver = EnhancedResolve.ResolverFactory.createResolver({
   conditionNames: ['style'],
   modules,
 })
+
+// Same as `cssResolver`, but symlinks are left unresolved so the returned
+// path still goes through e.g. `node_modules/<pkg>`. Used to report
+// stylesheet dependencies by the path the importer actually used, see
+// `loadStylesheet`.
+const cssResolverUnresolved = EnhancedResolve.ResolverFactory.createResolver({
+  fileSystem: new EnhancedResolve.CachedInputFileSystem(fs, 4000),
+  useSyncFileSystemCalls: true,
+  extensions: ['.css'],
+  mainFields: ['style'],
+  conditionNames: ['style'],
+  symlinks: false,
+  modules,
+})
 async function resolveCssId(
   id: string,
   base: string,
   customCssResolver?: Resolver,
+  resolver: EnhancedResolve.Resolver = cssResolver,
 ): Promise<string | false | undefined> {
   if (typeof globalThis.__tw_resolve === 'function') {
     let resolved = globalThis.__tw_resolve(id, base)
@@ -229,7 +258,7 @@ async function resolveCssId(
     }
   }
 
-  return runResolver(cssResolver, id, base)
+  return runResolver(resolver, id, base)
 }
 
 const esmResolver = EnhancedResolve.ResolverFactory.createResolver({
