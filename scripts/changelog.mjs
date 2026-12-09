@@ -10,6 +10,7 @@
 //   node ./scripts/changelog.mjs compile                   Move the fragments into `[Unreleased]` of `CHANGELOG.md`
 //   node ./scripts/changelog.mjs check                     Validate the fragments
 //   node ./scripts/changelog.mjs release <version> [date]  Move the fragments into a `## [<version>] - <date>` section
+//   node ./scripts/changelog.mjs unreleased                Print the number of unreleased entries, the last release, and the next patch version, as JSON
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -68,6 +69,30 @@ export function release(changelog, fragments, { version, date }) {
   )
 
   return join([head, '## [Unreleased]', NOTHING_YET, `## [${version}] - ${date}`, body, tail])
+}
+
+// The number of entries in `[Unreleased]` and in the fragments, in total and
+// for each section, the last release, and the next patch version. The "Compile
+// changelog" workflow uses this to keep a release pull request up to date.
+export function unreleased(changelog, fragments) {
+  let { sections, tail } = compile(changelog, fragments)
+
+  let counts = {}
+  for (let name of SECTIONS) {
+    if (sections.get(name).length > 0) counts[name] = sections.get(name).length
+  }
+
+  let last = /^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})\s*$/m.exec(tail)
+
+  // Only a stable release has a next patch version, e.g. `4.3.5` → `4.3.6`
+  let patch = last && /^(\d+)\.(\d+)\.(\d+)$/.exec(last[1])
+
+  return {
+    count: Object.values(counts).reduce((total, count) => total + count, 0),
+    sections: counts,
+    release: last ? { version: last[1], date: last[2] } : null,
+    next: patch ? `${patch[1]}.${patch[2]}.${Number(patch[3]) + 1}` : null,
+  }
 }
 
 // Read the fragments in `.changelog/`. With `git`, each fragment also gets the
@@ -170,7 +195,7 @@ function compile(changelog, fragments) {
     .map((name) => `### ${name}\n\n${sections.get(name).join('\n')}`)
     .join('\n\n')
 
-  return { head, body, tail }
+  return { head, body, tail, sections }
 }
 
 // The order in which the pull requests merged: by the date of the commit that
@@ -344,9 +369,16 @@ function main([command = 'preview', ...args]) {
       break
     }
 
+    case 'unreleased': {
+      // The pull requests of the fragments don't change the count
+      let fragments = loadFragments(root, { git: false })
+      console.log(JSON.stringify(unreleased(changelog, fragments)))
+      break
+    }
+
     default: {
       throw new Error(
-        `Unknown command \`${command}\`. Use \`preview\`, \`compile\`, \`check\` or \`release\`.`,
+        `Unknown command \`${command}\`. Use \`preview\`, \`compile\`, \`check\`, \`release\` or \`unreleased\`.`,
       )
     }
   }
