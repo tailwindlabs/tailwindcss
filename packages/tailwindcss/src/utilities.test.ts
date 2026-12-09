@@ -25778,6 +25778,32 @@ test('leading', async () => {
   `)
 })
 
+// https://github.com/tailwindlabs/tailwindcss/issues/19722
+test('leading-none is not shadowed by --spacing-none', async () => {
+  let cssWithSpacingNone = await run(
+    ['leading-none', 'leading-6', 'leading-tight'],
+    css`
+      @theme {
+        --spacing: 0.25rem;
+        --spacing-none: 0;
+        --spacing-tight: 0;
+        --leading-tight: 1.25;
+      }
+      @tailwind utilities;
+    `,
+  )
+
+  // The `none` static value wins over `--spacing-none`
+  expect(cssWithSpacingNone).toContain('.leading-none {\n  --tw-leading: 1;\n  line-height: 1;')
+  expect(cssWithSpacingNone).not.toContain('var(--spacing-none)')
+
+  // Bare numeric values still resolve through `--spacing`
+  expect(cssWithSpacingNone).toContain('line-height: calc(var(--spacing) * 6)')
+
+  // Named `--leading-*` values still win over `--spacing-*`
+  expect(cssWithSpacingNone).toContain('line-height: var(--leading-tight)')
+})
+
 test('tracking', async () => {
   expect(
     await run(
