@@ -203,3 +203,85 @@ test(
     expect(output).not.toContain('SOURCEMAP_BROKEN')
   },
 )
+
+// Vite's experimental `bundledDev` mode bundles with Rolldown in development
+// as well. Since Rolldown 1.4.0 (Vite 8.4.2), its `SOURCEMAP_BROKEN` warnings
+// are printed in dev mode too.
+test(
+  'dev server with experimental `bundledDev` and Tailwind roots should not result in source map warnings',
+  {
+    fs: {
+      'package.json': json`
+        {
+          "type": "module",
+          "dependencies": {
+            "@tailwindcss/vite": "workspace:^",
+            "tailwindcss": "workspace:^"
+          },
+          "devDependencies": {
+            "vite": "^8.4.2"
+          }
+        }
+      `,
+      'vite.config.ts': ts`
+        import { defineConfig } from 'vite'
+        import tailwindcss from '@tailwindcss/vite'
+
+        export default defineConfig({
+          experimental: {
+            bundledDev: true,
+          },
+          plugins: [tailwindcss()],
+        })
+      `,
+      'index.html': html`
+        <head>
+          <link rel="stylesheet" href="./src/index.css" />
+        </head>
+        <body>
+          <div class="flex">Hello, world!</div>
+        </body>
+      `,
+      'src/index.css': css`@import 'tailwindcss';`,
+    },
+  },
+  async ({ spawn, expect }) => {
+    let process = await spawn('pnpm vite dev')
+
+    let warnings = new Set<string>()
+    process.onStderr((message) => {
+      if (message.includes('SOURCEMAP_BROKEN')) warnings.add(message)
+      return false
+    })
+
+    let url = ''
+    await process.onStdout((m) => {
+      let match = /Local:\s*(http.*)\//.exec(m)
+      if (match) url = match[1]
+      return Boolean(url)
+    })
+
+    // Wait until the bundle with the generated CSS is served. Vite serves a
+    // fallback page while it builds the bundle, and the CSS is part of the
+    // bundled JS.
+    await retryAssertion(
+      async () => {
+        let html = await fetch(`${url}/`).then((response) => response.text())
+        expect(html).not.toContain('__vite_is_fallback_page__')
+
+        let sources = [
+          ...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g),
+          ...html.matchAll(/<link[^>]*\srel="stylesheet"[^>]*\shref="([^"]+)"/g),
+        ].map((match) => match[1])
+
+        let contents = await Promise.all(
+          sources.map((src) => fetch(new URL(src, `${url}/`)).then((response) => response.text())),
+        )
+        expect(contents.join('\n')).toContain(candidate`flex`)
+      },
+      { timeout: 10_000, delay: 100 },
+    )
+
+    expect([...warnings]).toEqual([])
+  },
+)
