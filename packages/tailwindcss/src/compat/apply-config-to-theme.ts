@@ -24,6 +24,15 @@ export function applyConfigToTheme(
   { theme }: ResolvedConfig,
   replacedThemeKeys: Set<string>,
 ) {
+  for (let key of Object.getOwnPropertyNames(theme)) {
+    if (theme[key] === undefined || theme[key] === null) continue
+
+    let name = keyPathToCssProperty([key])
+    if (!name) continue
+
+    designSystem.theme.addNamespace(`--${name}`)
+  }
+
   for (let replacedThemeKey of replacedThemeKeys) {
     let name = keyPathToCssProperty([replacedThemeKey])
     if (!name) continue

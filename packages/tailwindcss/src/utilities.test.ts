@@ -5395,7 +5395,6 @@ test('perspective-origin', async () => {
 
     .perspective-origin-top {
       perspective-origin: var(--perspective-origin-top);
-      perspective: var(--perspective-origin-top);
     }
     "
   `)
