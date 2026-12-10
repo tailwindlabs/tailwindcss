@@ -4333,7 +4333,11 @@ export function createUtilities(theme: Theme) {
     })
 
     functionalUtility('backdrop-blur', {
-      themeKeys: ['--backdrop-blur', '--blur'],
+      themeKeys: ['--backdrop-blur'],
+      // `--blur` is a fallback namespace only: it provides named values like
+      // `--blur-xl`, but a custom `--blur-none` must not shadow the `none`
+      // static value. See https://github.com/tailwindlabs/tailwindcss/issues/19722
+      fallbackThemeKeys: ['--blur'],
       handle: (value) => [
         backdropFilterProperties(),
         decl('--tw-backdrop-blur', `blur(${value})`),
