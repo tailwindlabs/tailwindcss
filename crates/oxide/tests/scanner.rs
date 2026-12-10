@@ -5,7 +5,7 @@ mod scanner {
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::thread::sleep;
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
     use std::{fs, path};
 
     use tailwindcss_oxide::*;
@@ -235,6 +235,23 @@ mod scanner {
             .collect::<Vec<_>>();
         files.sort();
         files
+    }
+
+    fn set_dir_mtime(dir: &Path, mtime: SystemTime) {
+        let mut options = fs::OpenOptions::new();
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+
+            // `FILE_WRITE_ATTRIBUTES`, and `FILE_FLAG_BACKUP_SEMANTICS` to open a directory
+            options.access_mode(0x100).custom_flags(0x02000000);
+        }
+
+        #[cfg(not(windows))]
+        options.read(true);
+
+        options.open(dir).unwrap().set_modified(mtime).unwrap();
     }
 
     fn scanned_globs(scanner: &mut Scanner, base: &Path) -> Vec<String> {
@@ -1658,6 +1675,116 @@ mod scanner {
 
         let globs = scanned_globs(&mut scanner, &dir);
         assert!(!globs.iter().any(|glob| glob.starts_with("src/**/*")));
+    }
+
+    #[test]
+    fn it_should_add_new_directories_to_scanned_globs() {
+        let dir = tempdir().unwrap().into_path();
+
+        let _ = Command::new("git").arg("init").current_dir(&dir).output();
+
+        create_files_in(&dir, &[("index.html", "content-['index.html']")]);
+
+        let mut scanner = Scanner::new(vec![public_source_entry_from_pattern(
+            dir.clone(),
+            "@source '**/*'",
+        )]);
+
+        scanner.scan();
+
+        let globs = scanned_globs(&mut scanner, &dir);
+        assert!(!globs.iter().any(|glob| glob.starts_with("src/**/*")));
+
+        create_files_in(&dir, &[("src/index.html", "content-['src/index.html']")]);
+
+        scanner.scan();
+
+        let globs = scanned_globs(&mut scanner, &dir);
+        assert!(globs.iter().any(|glob| glob.starts_with("src/**/*")));
+    }
+
+    #[test]
+    fn it_should_add_extensions_that_are_no_longer_ignored_to_scanned_globs() {
+        let dir = tempdir().unwrap().into_path();
+
+        let _ = Command::new("git").arg("init").current_dir(&dir).output();
+
+        create_files_in(
+            &dir,
+            &[
+                (".gitignore", "*.foo\n"),
+                ("src/index.html", "content-['src/index.html']"),
+                ("src/index.foo", "content-['src/index.foo']"),
+            ],
+        );
+
+        let mut scanner = Scanner::new(vec![public_source_entry_from_pattern(
+            dir.clone(),
+            "@source '**/*'",
+        )]);
+
+        scanner.scan();
+
+        let globs = scanned_globs(&mut scanner, &dir);
+        assert!(!globs.iter().any(|glob| glob.contains(",foo,")));
+
+        // Editing a file in place doesn't change the mtime of its directory
+        fs::write(dir.join(".gitignore"), "\n").unwrap();
+
+        scanner.scan();
+
+        let globs = scanned_globs(&mut scanner, &dir);
+        assert!(globs
+            .iter()
+            .any(|glob| glob.starts_with("src/**/*") && glob.contains(",foo,")));
+    }
+
+    #[test]
+    fn it_should_update_scanned_globs_when_an_ignored_directory_is_added() {
+        let dir = tempdir().unwrap().into_path();
+
+        let _ = Command::new("git").arg("init").current_dir(&dir).output();
+
+        create_files_in(
+            &dir,
+            &[
+                (".gitignore", "src/generated\n"),
+                ("src/index.html", "content-['src/index.html']"),
+                ("src/components/a.html", "content-['src/components/a.html']"),
+            ],
+        );
+
+        let mut scanner = Scanner::new(vec![public_source_entry_from_pattern(
+            dir.clone(),
+            "@source '**/*'",
+        )]);
+
+        scanner.scan();
+
+        // Make sure the mtime of `src` changes, even on file systems with a coarse mtime resolution
+        set_dir_mtime(
+            &dir.join("src"),
+            SystemTime::UNIX_EPOCH + Duration::from_secs(60),
+        );
+
+        scanner.scan();
+
+        let globs = scanned_globs(&mut scanner, &dir);
+        assert!(globs.iter().any(|glob| glob.starts_with("src/**/*")));
+
+        create_files_in(&dir, &[("src/generated/out.html", "content-['out.html']")]);
+
+        scanner.scan();
+
+        let mut fresh_scanner = Scanner::new(vec![public_source_entry_from_pattern(
+            dir.clone(),
+            "@source '**/*'",
+        )]);
+        fresh_scanner.scan();
+
+        let globs = scanned_globs(&mut scanner, &dir);
+        assert!(!globs.iter().any(|glob| glob.starts_with("src/**/*")));
+        assert_eq!(globs, scanned_globs(&mut fresh_scanner, &dir));
     }
 
     #[test]
