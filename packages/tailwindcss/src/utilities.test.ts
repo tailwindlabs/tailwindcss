@@ -8828,6 +8828,42 @@ test('columns', async () => {
   `)
 })
 
+// https://github.com/tailwindlabs/tailwindcss/issues/19722
+// Same root cause as `leading-none` vs `--spacing-none`: a value in a
+// fallback theme namespace must not shadow a static value.
+test('columns-auto is not shadowed by --container-auto', async () => {
+  expect(
+    await run(
+      ['columns-auto', 'columns-3xs', 'columns-4'],
+      css`
+        @theme {
+          --container-3xs: 16rem;
+          --container-auto: 10rem;
+        }
+        @tailwind utilities;
+      `,
+    ),
+  ).toMatchInlineSnapshot(`
+    "
+    :root, :host {
+      --container-3xs: 16rem;
+    }
+
+    .columns-3xs {
+      columns: var(--container-3xs);
+    }
+
+    .columns-4 {
+      columns: 4;
+    }
+
+    .columns-auto {
+      columns: auto;
+    }
+    "
+  `)
+})
+
 test('break-before', async () => {
   expect(
     await run([
@@ -25100,6 +25136,29 @@ test('backdrop-filter', async () => {
     }
     "
   `)
+})
+
+// https://github.com/tailwindlabs/tailwindcss/issues/19722
+// Same root cause as `leading-none` vs `--spacing-none`: a value in a
+// fallback theme namespace must not shadow a static value.
+test('backdrop-blur-none is not shadowed by --blur-none', async () => {
+  let cssWithBlurNone = await run(
+    ['backdrop-blur-none', 'backdrop-blur-xl'],
+    css`
+      @theme {
+        --blur-xl: 24px;
+        --blur-none: 5px;
+      }
+      @tailwind utilities;
+    `,
+  )
+
+  // The `none` static value wins over `--blur-none`
+  expect(cssWithBlurNone).toContain('.backdrop-blur-none {\n  --tw-backdrop-blur:  ;')
+  expect(cssWithBlurNone).not.toContain('var(--blur-none)')
+
+  // Named `--blur-*` values still resolve through the fallback namespace
+  expect(cssWithBlurNone).toContain('--tw-backdrop-blur: blur(var(--blur-xl))')
 })
 
 test('transition', async () => {

@@ -392,6 +392,13 @@ export function createUtilities(theme: Theme) {
     supportsNegative?: boolean
     supportsFractions?: boolean
     themeKeys?: ThemeKey[]
+    /**
+     * Theme namespaces consulted only after `staticValues`. A value defined
+     * here must not shadow a static value: e.g. a custom `--container-auto`
+     * must not change what `columns-auto` means, it only provides named
+     * values like `--container-3xl` that the utility has no static value for.
+     */
+    fallbackThemeKeys?: ThemeKey[]
     defaultValue?: string | null
     staticValues?: Record<string, AstNode[]>
     handleBareValue?: (value: NamedUtilityValue) => string | null
@@ -464,6 +471,20 @@ export function createUtilities(theme: Theme) {
             let fallback = desc.staticValues[candidate.value.value]
             if (fallback) return fallback.map(cloneAstNode)
           }
+
+          // Fallback theme namespaces are consulted last, after the static
+          // values, so a custom value in a shared namespace can not shadow
+          // a static value like `auto` or `none`.
+          if (value === null && desc.fallbackThemeKeys) {
+            value = theme.resolve(
+              candidate.value.fraction ?? candidate.value.value,
+              desc.fallbackThemeKeys,
+            )
+
+            // Same rule as the first theme lookup: a resolved value must not
+            // silently swallow a modifier.
+            if (value !== null && candidate.modifier && !candidate.value.fraction) return
+          }
         }
 
         // If there is no value, don't generate any rules.
@@ -485,7 +506,7 @@ export function createUtilities(theme: Theme) {
     suggest(classRoot, () => [
       {
         supportsNegative: desc.supportsNegative,
-        valueThemeKeys: desc.themeKeys ?? [],
+        valueThemeKeys: [...(desc.themeKeys ?? []), ...(desc.fallbackThemeKeys ?? [])],
         hasDefaultValue: desc.defaultValue !== undefined && desc.defaultValue !== null,
         supportsFractions: desc.supportsFractions,
       },
@@ -1966,7 +1987,11 @@ export function createUtilities(theme: Theme) {
   staticUtility('scheme-only-light', [['color-scheme', 'only light']])
 
   functionalUtility('columns', {
-    themeKeys: ['--columns', '--container'],
+    themeKeys: ['--columns'],
+    // `--container` is a fallback namespace only: it provides named widths
+    // like `--container-3xl`, but a custom `--container-auto` must not shadow
+    // the `auto` static value. See https://github.com/tailwindlabs/tailwindcss/issues/19722
+    fallbackThemeKeys: ['--container'],
     handleBareValue: ({ value }) => {
       if (!isPositiveInteger(value)) return null
       return value
@@ -4308,7 +4333,11 @@ export function createUtilities(theme: Theme) {
     })
 
     functionalUtility('backdrop-blur', {
-      themeKeys: ['--backdrop-blur', '--blur'],
+      themeKeys: ['--backdrop-blur'],
+      // `--blur` is a fallback namespace only: it provides named values like
+      // `--blur-xl`, but a custom `--blur-none` must not shadow the `none`
+      // static value. See https://github.com/tailwindlabs/tailwindcss/issues/19722
+      fallbackThemeKeys: ['--blur'],
       handle: (value) => [
         backdropFilterProperties(),
         decl('--tw-backdrop-blur', `blur(${value})`),
