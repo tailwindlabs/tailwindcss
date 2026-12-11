@@ -1127,6 +1127,65 @@ describe('default font family compatibility', () => {
   })
 })
 
+describe('`DEFAULT` values in a config file', () => {
+  let input = css`
+    @theme default {
+      --default-transition-duration: 150ms;
+      --default-transition-timing-function: ease;
+      --default-ring-color: currentcolor;
+      --default-border-width: 1px;
+    }
+    @config "./config.js";
+    @tailwind utilities;
+  `
+
+  let loadModule = async () => ({
+    module: {
+      theme: {
+        extend: {
+          transitionDuration: { DEFAULT: '700ms' },
+          transitionTimingFunction: { DEFAULT: 'linear' },
+          ringColor: { DEFAULT: '#ff0000' },
+          borderWidth: { DEFAULT: '3px' },
+        },
+      },
+    },
+    base: '/root',
+    path: '',
+  })
+
+  test('are used by transition utilities', async () => {
+    expect(await run(['transition', 'transition-colors'], input, { loadModule }))
+      .toMatchInlineSnapshot(`
+      "
+      .transition {
+        transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to, opacity, box-shadow, transform, translate, scale, rotate, filter, -webkit-backdrop-filter, backdrop-filter, display, content-visibility, overlay, pointer-events;
+        transition-timing-function: var(--tw-ease, linear);
+        transition-duration: var(--tw-duration, .7s);
+      }
+
+      .transition-colors {
+        transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to;
+        transition-timing-function: var(--tw-ease, linear);
+        transition-duration: var(--tw-duration, .7s);
+      }
+      "
+    `)
+  })
+
+  test('are used by ring and divide utilities', async () => {
+    let output = await run(['ring', 'divide-x', 'divide-y'], input, { loadModule })
+
+    expect(output).toContain('var(--tw-ring-color, red)')
+    expect(output).toContain(
+      'border-inline-end-width: calc(3px * calc(1 - var(--tw-divide-x-reverse)))',
+    )
+    expect(output).toContain(
+      'border-bottom-width: calc(3px * calc(1 - var(--tw-divide-y-reverse)))',
+    )
+  })
+})
+
 test('creates variants for `data`, `supports`, and `aria` theme options at the same level as the core utility ', async () => {
   expect(
     await run(
