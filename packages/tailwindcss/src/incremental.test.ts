@@ -294,6 +294,27 @@ test.each([
   }
 })
 
+test('adjacent anonymous layers after the utilities stay separate in later builds', async () => {
+  let builds = await compilers(css`
+    @tailwind utilities;
+    @layer {
+      #a {
+        color: red;
+      }
+    }
+    @layer {
+      .card {
+        color: blue;
+      }
+    }
+  `)
+
+  expectSameBuild(builds, ['flex'])
+  let output = expectSameBuild(builds, ['flex', 'underline'])
+
+  expect(output.match(/@layer \{/g)).toHaveLength(2)
+})
+
 test('builds with a very large number of utilities', async () => {
   let { incremental } = await compilers(css`
     @tailwind utilities;
