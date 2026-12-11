@@ -59,6 +59,10 @@ export class Variants {
 
   private completions = new Map<string, () => string[]>()
 
+  // Custom variants whose body only uses `@variant` get their compounds from
+  // the variants they use, once all variants are registered
+  private pendingCompounds = new Map<string, () => Compounds>()
+
   /**
    * Registering a group of variants should result in the same sort number for
    * all the variants. This is to ensure that the variants are applied in the
@@ -124,6 +128,28 @@ export class Variants {
       },
       { compounds: compoundsForSelectors(selectors) },
     )
+
+    if (usesAtVariant && selectors.length === 0) {
+      this.pendingCompounds.set(name, () => {
+        let body = ast.map(cloneAstNode)
+        try {
+          substituteAtVariant(body, designSystem)
+        } catch {
+          return Compounds.Never
+        }
+
+        let selectors: string[] = []
+        walk(body, (node) => {
+          if (node.kind === 'rule') {
+            selectors.push(node.selector)
+          } else if (node.kind === 'at-rule' && node.name !== '@slot') {
+            selectors.push(`${node.name} ${node.params}`)
+          }
+        })
+
+        return compoundsForSelectors(selectors)
+      })
+    }
   }
 
   functional(
@@ -184,6 +210,14 @@ export class Variants {
             // when parsing candidates
             { compounds: compoundsForSelectors([child.selector]) }
           : this.variants.get(child.root)
+
+    let childName =
+      typeof child === 'string' ? child : child.kind === 'arbitrary' ? null : child.root
+    let pending = childName === null ? undefined : this.pendingCompounds.get(childName)
+    if (pending && childInfo) {
+      this.pendingCompounds.delete(childName!)
+      childInfo.compounds = pending()
+    }
 
     // One of the variants don't exist
     if (!parentInfo || !childInfo) return false
@@ -310,6 +344,8 @@ export class Variants {
       order?: number
     },
   ) {
+    this.pendingCompounds.delete(name)
+
     let existing = this.variants.get(name)
     if (existing) {
       Object.assign(existing, { kind, applyFn, compounds })
