@@ -386,27 +386,23 @@ impl Haml {
     /// line. Blank lines inside the block do not end it.
     fn skip_filter_block(&self, cursor: &mut cursor::Cursor) -> usize {
         let input = cursor.input;
-        let len = input.len();
         let filter_indentation_level = cursor.pos
             - input[..cursor.pos]
                 .iter()
                 .rposition(|&byte| byte == b'\n')
                 .map_or(0, |i| i + 1);
 
-        // Consume the filter line
-        while cursor.pos < len && cursor.curr() != b'\n' {
-            cursor.advance();
-        }
+        let mut end = input[cursor.pos..]
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .map_or(input.len(), |i| cursor.pos + i);
+        let mut line_start = end + 1;
 
-        let mut end = cursor.pos;
-        while cursor.pos < len {
-            let line_start = cursor.pos + 1;
-            let line_end = input[line_start..]
-                .iter()
-                .position(|&byte| byte == b'\n')
-                .map_or(len, |i| line_start + i);
-            let line = &input[line_start..line_end];
-
+        for line in input
+            .get(line_start..)
+            .unwrap_or_default()
+            .split(|&byte| byte == b'\n')
+        {
             if !line.iter().all(u8::is_ascii_whitespace) {
                 let indentation = line
                     .iter()
@@ -416,10 +412,10 @@ impl Haml {
                     break;
                 }
 
-                end = line_end;
+                end = line_start + line.len();
             }
 
-            cursor.move_to(line_end);
+            line_start += line.len() + 1;
         }
 
         cursor.move_to(end);
