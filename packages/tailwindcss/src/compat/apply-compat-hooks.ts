@@ -403,7 +403,7 @@ function upgradeToFullPluginSupport({
 
     walk(ast, (node, _ctx) => {
       if (node.kind !== 'at-rule') return
-      if (node.name !== '@tailwind' || node.params !== 'utilities') return
+      if (node.name !== '@tailwind' || !node.params.startsWith('utilities')) return
 
       let ctx = cssContext(_ctx)
 
