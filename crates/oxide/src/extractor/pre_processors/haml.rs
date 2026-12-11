@@ -142,6 +142,33 @@ impl PreProcessor for Haml {
                     last_newline_position = updated_last_newline_position;
                 }
 
+                // Ruby filter: `:ruby`
+                //
+                // The block indented below the filter is Ruby code. E.g.:
+                //
+                // ```haml
+                // :ruby
+                //   classes = "bg-[#f8f5ff] " \
+                //             "min-w-[140px]"
+                // %p{ class: classes }
+                // ```
+                b':' if cursor.input[last_newline_position..cursor.pos]
+                    .iter()
+                    .all(u8::is_ascii_whitespace)
+                    && is_ruby_filter(&cursor.input[cursor.pos..]) =>
+                {
+                    let start = cursor.pos;
+                    let end = self.skip_filter_block(&mut cursor);
+
+                    let ruby_code = &cursor.input[start..end];
+
+                    // Override the last known newline position
+                    last_newline_position = end;
+
+                    let replaced = pre_process_input(ruby_code.to_vec(), "rb");
+                    result.replace_range(start..end, replaced);
+                }
+
                 // Ruby evaluation
                 b'-' | b'=' | b'~'
                     if cursor.input[last_newline_position..cursor.pos]
@@ -355,6 +382,50 @@ impl Haml {
         }
     }
 
+    /// Skips a filter line and the block indented below it, and returns the end of the block's last
+    /// line. Blank lines inside the block do not end it.
+    fn skip_filter_block(&self, cursor: &mut cursor::Cursor) -> usize {
+        let input = cursor.input;
+        let len = input.len();
+        let filter_indentation_level = cursor.pos
+            - input[..cursor.pos]
+                .iter()
+                .rposition(|&byte| byte == b'\n')
+                .map_or(0, |i| i + 1);
+
+        // Consume the filter line
+        while cursor.pos < len && cursor.curr() != b'\n' {
+            cursor.advance();
+        }
+
+        let mut end = cursor.pos;
+        while cursor.pos < len {
+            let line_start = cursor.pos + 1;
+            let line_end = input[line_start..]
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .map_or(len, |i| line_start + i);
+            let line = &input[line_start..line_end];
+
+            if !line.iter().all(u8::is_ascii_whitespace) {
+                let indentation = line
+                    .iter()
+                    .take_while(|&&byte| byte == b' ' || byte == b'\t')
+                    .count();
+                if indentation <= filter_indentation_level {
+                    break;
+                }
+
+                end = line_end;
+            }
+
+            cursor.move_to(line_end);
+        }
+
+        cursor.move_to(end);
+        end
+    }
+
     fn skip_indented_block(
         &self,
         cursor: &mut cursor::Cursor,
@@ -458,6 +529,17 @@ impl Haml {
 
         last_newline_position
     }
+}
+
+/// Whether the input starts with a `:ruby` filter line.
+fn is_ruby_filter(input: &[u8]) -> bool {
+    let Some(rest) = input.strip_prefix(b":ruby") else {
+        return false;
+    };
+
+    rest.iter()
+        .take_while(|&&byte| byte != b'\n')
+        .all(u8::is_ascii_whitespace)
 }
 
 /// Whether a line of Ruby code continues on the next line, which Haml does when it ends with a
@@ -815,6 +897,60 @@ mod tests {
         "#;
 
         Haml::test_extract_contains(input, vec!["px-2.5", "text-center"]);
+    }
+
+    #[test]
+    fn test_ruby_filter() {
+        let input = r#"
+            :ruby
+              phrase_class = "duration-[420ms] ease-[cubic-bezier(.16,1,.3,1)] " \
+                             "data-[state=next]:opacity-0"
+
+              tab_class = "[&.current]:bg-[#f8f5ff] min-w-[140px]"
+            %p.px-2.5.text-center{ class: tab_class }
+        "#;
+
+        Haml::test_extract_contains(
+            input,
+            vec![
+                "duration-[420ms]",
+                "ease-[cubic-bezier(.16,1,.3,1)]",
+                "data-[state=next]:opacity-0",
+                "[&.current]:bg-[#f8f5ff]",
+                "min-w-[140px]",
+                "px-2.5",
+                "text-center",
+            ],
+        );
+    }
+
+    #[test]
+    fn test_nested_ruby_filter() {
+        let input = r#"
+            %div
+              :ruby
+                classes = "bg-[#f8f5ff]"
+              %p.px-2.5.text-center
+            %p.flex.items-center
+        "#;
+
+        Haml::test_extract_contains(
+            input,
+            vec![
+                "bg-[#f8f5ff]",
+                "px-2.5",
+                "text-center",
+                "flex",
+                "items-center",
+            ],
+        );
+    }
+
+    #[test]
+    fn test_ruby_filter_with_crlf_line_endings_at_end_of_input() {
+        let input = ":ruby \r\n  classes = \"bg-[#f8f5ff] \" \\\r\n            \"min-w-[140px]\"";
+
+        Haml::test_extract_contains(input, vec!["bg-[#f8f5ff]", "min-w-[140px]"]);
     }
 
     // https://github.com/tailwindlabs/tailwindcss/issues/17379#issuecomment-2910108646
