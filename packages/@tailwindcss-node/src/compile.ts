@@ -169,6 +169,32 @@ async function loadStylesheet(
 
   onDependency(resolvedPath)
 
+  // Package managers like pnpm reach a dependency through a symlink, while the
+  // resolver above reports the path after following it. When a package is
+  // upgraded, the symlink is repointed but the old real path typically stays
+  // around, so a bundler with a persistent cache would keep using the old
+  // stylesheet if it only knew the real path. Report the path before symlinks
+  // are followed as well, so a repointed symlink is observable.
+  if (!path.isAbsolute(id) && !id.startsWith('.')) {
+    let unresolvedPath = await runResolver(cssResolverWithoutSymlinks, id, base).catch(
+      () => undefined,
+    )
+    if (unresolvedPath && unresolvedPath !== resolvedPath) {
+      // Only report the path through the symlink when both paths point at the
+      // same file. Custom resolvers (for example an alias in Vite or webpack)
+      // can resolve an import somewhere else while a package with the same name
+      // exists in `node_modules`; that package is not a dependency then.
+      let sameFile = await Promise.all([
+        fsPromises.realpath(unresolvedPath),
+        fsPromises.realpath(resolvedPath),
+      ])
+        .then(([unresolvedRealPath, resolvedRealPath]) => unresolvedRealPath === resolvedRealPath)
+        .catch(() => false)
+
+      if (sameFile) onDependency(unresolvedPath)
+    }
+  }
+
   let file = await fsPromises.readFile(resolvedPath, 'utf-8')
   return {
     path: resolvedPath,
@@ -209,6 +235,17 @@ const cssResolver = EnhancedResolve.ResolverFactory.createResolver({
   mainFields: ['style'],
   conditionNames: ['style'],
   modules,
+})
+// Resolves the same stylesheets as `cssResolver`, but keeps the path through
+// symlinks intact instead of following it to the real path.
+const cssResolverWithoutSymlinks = EnhancedResolve.ResolverFactory.createResolver({
+  fileSystem: new EnhancedResolve.CachedInputFileSystem(fs, 4000),
+  useSyncFileSystemCalls: true,
+  extensions: ['.css'],
+  mainFields: ['style'],
+  conditionNames: ['style'],
+  modules,
+  symlinks: false,
 })
 async function resolveCssId(
   id: string,
