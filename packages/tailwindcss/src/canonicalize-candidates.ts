@@ -1750,9 +1750,10 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
         (a, z) => Number(a[0] === '-') - Number(z[0] === '-'),
       )) {
         if (rootPrefix) root = `${rootPrefix}${root}`
+        let dash = root === '@' ? '' : '-'
 
         // Try as bare value
-        for (let replacementCandidate of parseCandidate(designSystem, `${root}-${value}`)) {
+        for (let replacementCandidate of parseCandidate(designSystem, `${root}${dash}${value}`)) {
           yield replacementCandidate
         }
 
@@ -1760,7 +1761,7 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
         if (candidate.modifier) {
           for (let replacementCandidate of parseCandidate(
             designSystem,
-            `${root}-${value}${candidate.modifier}`,
+            `${root}${dash}${value}${candidate.modifier}`,
           )) {
             yield replacementCandidate
           }
@@ -1776,7 +1777,7 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
         ) {
           for (let replacementCandidate of parseCandidate(
             designSystem,
-            `${root}-${spacingMultiplier}`,
+            `${root}${dash}${spacingMultiplier}`,
           )) {
             yield replacementCandidate
           }
@@ -1785,7 +1786,7 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
           if (candidate.modifier) {
             for (let replacementCandidate of parseCandidate(
               designSystem,
-              `${root}-${spacingMultiplier}${printModifier(candidate.modifier)}`,
+              `${root}${dash}${spacingMultiplier}${printModifier(candidate.modifier)}`,
             )) {
               yield replacementCandidate
             }
@@ -1793,7 +1794,7 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
         }
 
         // Try as arbitrary value
-        for (let replacementCandidate of parseCandidate(designSystem, `${root}-[${value}]`)) {
+        for (let replacementCandidate of parseCandidate(designSystem, `${root}${dash}[${value}]`)) {
           yield replacementCandidate
         }
 
@@ -1801,7 +1802,7 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
         if (candidate.modifier) {
           for (let replacementCandidate of parseCandidate(
             designSystem,
-            `${root}-[${value}]${printModifier(candidate.modifier)}`,
+            `${root}${dash}[${value}]${printModifier(candidate.modifier)}`,
           )) {
             yield replacementCandidate
           }
