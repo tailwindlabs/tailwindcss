@@ -1270,6 +1270,14 @@ describe.each([['default'], ['with-variant'], ['important'], ['prefix']])('%s', 
       // Do not touch if not operating on the same variants
       ['hover:w-4 h-4', 'hover:w-4 h-4'],
 
+      // Do not drop a utility that undoes an override from another candidate.
+      // `p-4 pt-4` would collapse into `p-4`, but here `py-2` overrides the
+      // top padding of `p-4` and `pt-4` sets it back to `1rem`.
+      ['p-4 py-2 pt-4', 'p-4 py-2 pt-4'],
+      ['m-0 mx-2 mr-0', 'm-0 mx-2 mr-0'],
+      ['overflow-hidden overflow-x-auto overflow-y-hidden', 'overflow-hidden overflow-x-auto'],
+      ['m-4 mt-2 mb-2', 'm-4 my-2'],
+
       // Arbitrary properties to combined class
       ['[width:_16px_] [height:16px]', 'size-4'],
 
