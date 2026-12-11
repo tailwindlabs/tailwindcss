@@ -3152,6 +3152,43 @@ describe('addUtilities()', () => {
     `)
   })
 
+  test('camel case properties with fallback values are converted to kebab-case', async () => {
+    expect(
+      await run(
+        ['gradient'],
+        css`
+          @plugin "my-plugin";
+          @tailwind utilities;
+        `,
+        {
+          async loadModule(_id, base) {
+            return {
+              path: '',
+              base,
+              module: ({ addUtilities }: PluginAPI) => {
+                addUtilities({
+                  '.gradient': {
+                    backgroundImage: [
+                      'linear-gradient(red, blue)',
+                      'linear-gradient(in oklab, red, blue)',
+                    ],
+                  },
+                })
+              },
+            }
+          },
+        },
+      ),
+    ).toMatchInlineSnapshot(`
+      "
+      .gradient {
+        background-image: linear-gradient(red, #00f);
+        background-image: linear-gradient(in oklab, red, blue);
+      }
+      "
+    `)
+  })
+
   test('camel case properties are converted to kebab-case', async () => {
     expect(
       await run(
