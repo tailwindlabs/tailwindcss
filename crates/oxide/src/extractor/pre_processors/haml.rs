@@ -922,24 +922,28 @@ mod tests {
 
     #[test]
     fn test_nested_ruby_filter() {
-        let input = r#"
+        for input in [
+            r#"
             %div
               :ruby
                 classes = "bg-[#f8f5ff]"
               %p.px-2.5.text-center
             %p.flex.items-center
-        "#;
-
-        Haml::test_extract_contains(
-            input,
-            vec![
-                "bg-[#f8f5ff]",
-                "px-2.5",
-                "text-center",
-                "flex",
-                "items-center",
-            ],
-        );
+            "#,
+            // Indented with tabs
+            "%div\n\t:ruby\n\t\tclasses = \"bg-[#f8f5ff]\"\n\t%p.px-2.5.text-center\n%p.flex.items-center\n",
+        ] {
+            Haml::test_extract_contains(
+                input,
+                vec![
+                    "bg-[#f8f5ff]",
+                    "px-2.5",
+                    "text-center",
+                    "flex",
+                    "items-center",
+                ],
+            );
+        }
     }
 
     #[test]
