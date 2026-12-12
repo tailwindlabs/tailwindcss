@@ -139,9 +139,16 @@ function joinWithBase(base: string, url: string) {
 function rebaseUrl(url: string, base: string, root: string) {
   if (url[0] === '/' || path.win32.isAbsolute(url)) return url
 
+  let suffixIndex = url.search(/[?#]/)
+  let pathname = suffixIndex === -1 ? url : url.slice(0, suffixIndex)
+  let suffix = url.slice(pathname.length)
+  if (suffix && /(?:^|\/)\.{1,2}$/.test(pathname)) {
+    pathname += '/'
+  }
+
   let normalizedBase = normalizeRootVolume(normalizePath(base))
   let normalizedRoot = normalizeRootVolume(normalizePath(root))
-  let absoluteUrl = joinWithBase(normalizedBase, url)
+  let absolutePath = joinWithBase(normalizedBase, pathname)
 
   let rootRoot = getPathRoot(normalizedRoot)
   let baseRoot = getPathRoot(normalizedBase)
@@ -150,19 +157,23 @@ function rebaseUrl(url: string, base: string, root: string) {
   // relative path traversal between them is impossible and path.posix.relative would generate
   // invalid drive-climbing paths (e.g. `../../../../H:/...`). In this case, preserve the absolute URL.
   if (rootRoot !== baseRoot) {
-    return absoluteUrl
+    return absolutePath + suffix
   }
 
-  let relativeUrl = path.posix.relative(normalizedRoot, absoluteUrl)
+  let relativePath = path.posix.relative(normalizedRoot, absolutePath)
 
   // If the path points to a file in the same directory, `path.relative` will
   // remove the leading `./` and we need to add it back in order to still
   // consider the path relative
-  if (!relativeUrl.startsWith('.')) {
-    relativeUrl = './' + relativeUrl
+  if (!relativePath.startsWith('.')) {
+    relativePath = './' + relativePath
   }
 
-  return relativeUrl
+  if (suffix && absolutePath.endsWith('/') && !relativePath.endsWith('/')) {
+    relativePath += '/'
+  }
+
+  return relativePath + suffix
 }
 
 function rewriteCssUrls(css: string, replacer: CssUrlReplacer): Promise<string> {

@@ -90,7 +90,7 @@ export function parse(input: string) {
       // Current character is a `\` therefore the next character is escaped,
       // consume it together with the next character and continue.
       case BACKSLASH: {
-        buffer += input[i] + input[i + 1]
+        buffer += input.slice(i, i + 2)
         i++
         break
       }
