@@ -299,6 +299,20 @@ export class Theme {
   getKeyframes() {
     return Array.from(this.keyframes)
   }
+
+  removeKeyframes(name: string): void {
+    for (let keyframes of this.keyframes) {
+      if (keyframesName(keyframes.params) === keyframesName(name)) {
+        this.keyframes.delete(keyframes)
+      }
+    }
+  }
 }
 
 export type ThemeKey = `--${string}`
+
+// `@keyframes "spin"`, `@keyframes spin` and `@keyframes sp\69n` define the
+// same animation name
+function keyframesName(params: string) {
+  return unescape(params.replace(/^(['"])(.*)\1$/, '$2'))
+}
