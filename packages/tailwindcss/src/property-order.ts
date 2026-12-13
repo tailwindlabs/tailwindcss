@@ -137,6 +137,7 @@ export default [
   'scrollbar-color',
   'scrollbar-gutter',
 
+  'list-style',
   'list-style-position',
   'list-style-type',
   'list-style-image',
@@ -154,6 +155,7 @@ export default [
   'grid-template-columns',
   'grid-template-rows',
 
+  'flex-flow',
   'flex-direction',
   'flex-wrap',
   'place-content',
@@ -205,16 +207,27 @@ export default [
   'border-bottom-right-radius',
   'border-bottom-left-radius',
 
+  'border',
   'border-width',
+  'border-inline',
   'border-inline-width',
+  'border-block',
   'border-block-width',
+  'border-inline-start',
   'border-inline-start-width',
+  'border-inline-end',
   'border-inline-end-width',
+  'border-block-start',
   'border-block-start-width',
+  'border-block-end',
   'border-block-end-width',
+  'border-top',
   'border-top-width',
+  'border-right',
   'border-right-width',
+  'border-bottom',
   'border-bottom-width',
+  'border-left',
   'border-left-width',
 
   'border-style',
@@ -241,6 +254,7 @@ export default [
   'border-bottom-color',
   'border-left-color',
 
+  'background',
   'background-color',
 
   'background-image',
@@ -254,6 +268,7 @@ export default [
   '--tw-gradient-to',
   '--tw-gradient-to-position',
 
+  'mask',
   'mask-image',
 
   // Edge masks
@@ -348,6 +363,7 @@ export default [
   'text-indent',
   'vertical-align',
 
+  'font',
   'font-family',
   'font-feature-settings',
   'font-size',
@@ -367,6 +383,7 @@ export default [
   'font-style',
   'font-stretch',
   'font-variant-numeric',
+  'text-decoration',
   'text-decoration-line',
   'text-decoration-color',
   'text-decoration-style',
@@ -425,6 +442,7 @@ export default [
   '--tw-backdrop-sepia',
   'backdrop-filter',
 
+  'transition',
   'transition-property',
   'transition-behavior',
   'transition-delay',
