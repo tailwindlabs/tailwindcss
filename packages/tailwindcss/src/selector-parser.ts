@@ -611,7 +611,7 @@ export function parse(input: string) {
 
       // Escaped characters
       case BACKSLASH: {
-        buffer += input[i] + input[i + 1]
+        buffer += input.slice(i, i + 2)
         i += 1
         break
       }

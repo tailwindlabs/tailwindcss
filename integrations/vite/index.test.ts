@@ -1799,6 +1799,165 @@ test(
   },
 )
 
+// https://github.com/tailwindlabs/tailwindcss/issues/20808
+// Vite 6 added the Environment API, so earlier versions build one environment
+describe.each([['6.0.0'], ['^6'], ['^7'], ['^8']])('Using Vite %s', (version) => {
+  test(
+    `multi-environment builds compile shared CSS only once`,
+    {
+      fs: {
+        'package.json': json`
+          {
+            "type": "module",
+            "dependencies": {
+              "@tailwindcss/vite": "workspace:^",
+              "tailwindcss": "workspace:^"
+            },
+            "devDependencies": {
+              "vite": "${version}"
+            }
+          }
+        `,
+        '.gitignore': txt`
+          node_modules/
+          dist/
+        `,
+        // In a multi-environment build (e.g. SvelteKit SSR + client) the same
+        // CSS file is transformed once per environment with identical inputs.
+        // The plugin caches the generated CSS across environments, so the
+        // compiler only runs once. A JS plugin that records every time it is
+        // loaded proves the compiler ran a single time.
+        'build.mjs': js`
+          import tailwindcss from '@tailwindcss/vite'
+          import { createBuilder } from 'vite'
+
+          let builder = await createBuilder({
+            configFile: false,
+            logLevel: 'error',
+            plugins: [tailwindcss()],
+            builder: { sharedPlugins: true },
+            environments: {
+              client: {
+                build: { outDir: 'dist/client' },
+              },
+              server: {
+                build: {
+                  emitAssets: true,
+                  outDir: 'dist/server',
+                  rollupOptions: { input: './src/server.js' },
+                },
+              },
+            },
+          })
+
+          await builder.build(builder.environments.client)
+          await builder.build(builder.environments.server)
+        `,
+        'index.html': html`
+          <head>
+            <link rel="stylesheet" href="./src/index.css" />
+          </head>
+          <body>
+            <div class="underline">Hello, world!</div>
+          </body>
+        `,
+        'src/server.js': js`
+          import styles from './index.css?url'
+          console.log(styles)
+        `,
+        'src/plugin.js': js`
+          import fs from 'node:fs'
+          import plugin from 'tailwindcss/plugin'
+
+          fs.appendFileSync(new URL('./compile-count.txt', import.meta.url), 'compiled;')
+
+          export default plugin(function () {})
+        `,
+        'src/index.css': css`
+          @import 'tailwindcss';
+          @plugin './plugin.js';
+        `,
+      },
+    },
+    async ({ fs, exec, expect }) => {
+      await exec('node build.mjs')
+
+      // The compiler ran once, even though both environments transformed the
+      // same stylesheet.
+      expect(await fs.read('src/compile-count.txt')).toBe('compiled;')
+
+      // Both environments still emit identical CSS.
+      let [clientCss] = await fs.glob('dist/client/**/*.css')
+      let [serverCss] = await fs.glob('dist/server/**/*.css')
+      expect(clientCss).toBeDefined()
+      expect(serverCss).toBeDefined()
+      expect(await fs.read(clientCss[0])).toBe(await fs.read(serverCss[0]))
+    },
+  )
+})
+
+describe.each([['5.2.0'], ['^8']])('Using Vite %s', (version) => {
+  test(
+    `builds that run again with the same plugin instance don't reuse the CSS of an earlier build`,
+    {
+      fs: {
+        'package.json': json`
+          {
+            "type": "module",
+            "dependencies": {
+              "@tailwindcss/vite": "workspace:^",
+              "tailwindcss": "workspace:^"
+            },
+            "devDependencies": {
+              "vite": "${version}"
+            }
+          }
+        `,
+        '.gitignore': txt`
+          node_modules/
+          dist/
+          # The build script contains the candidate that it adds later
+          build.mjs
+        `,
+        // A long-running process can build again with the same plugin instance.
+        // The stylesheet stays the same, but its candidates change.
+        'build.mjs': js`
+          import fs from 'node:fs/promises'
+          import tailwindcss from '@tailwindcss/vite'
+          import { build } from 'vite'
+
+          let plugins = tailwindcss()
+          await build({ configFile: false, logLevel: 'error', plugins: [plugins] })
+
+          let html = await fs.readFile('index.html', 'utf8')
+          await fs.writeFile('index.html', html.replace('underline', 'underline font-bold'))
+          await fs.rm('dist', { recursive: true, force: true })
+
+          await build({ configFile: false, logLevel: 'error', plugins: [plugins] })
+        `,
+        'index.html': html`
+          <head>
+            <link rel="stylesheet" href="./src/index.css" />
+          </head>
+          <body>
+            <div class="underline">Hello, world!</div>
+          </body>
+        `,
+        'src/index.css': css`@import 'tailwindcss';`,
+      },
+    },
+    async ({ fs, exec, expect }) => {
+      await exec('node build.mjs')
+
+      let files = await fs.glob('dist/**/*.css')
+      expect(files).toHaveLength(1)
+      let [filename] = files[0]
+
+      await fs.expectFileToContain(filename, [candidate`underline`, candidate`font-bold`])
+    },
+  )
+})
+
 // https://github.com/tailwindlabs/tailwindcss/issues/20501
 test(
   `finished builds don't keep their compilers in memory`,
