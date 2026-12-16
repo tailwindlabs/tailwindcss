@@ -247,10 +247,14 @@ export function parse(input: string) {
       case CLOSE_PAREN: {
         let tail = stack.pop()
 
-        // Handle everything before the closing paren a word
-        if (buffer.length > 0) {
-          let node = word(buffer)
-          tail?.nodes.push(node)
+        if (tail === undefined) {
+          if (buffer.length > 0) {
+            ast.push(word(buffer))
+            buffer = ''
+          }
+        } else if (buffer.length > 0) {
+          // Handle everything before the closing paren a word
+          tail.nodes.push(word(buffer))
           buffer = ''
         }
 
