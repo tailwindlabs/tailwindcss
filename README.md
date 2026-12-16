@@ -1,36 +1,61 @@
-<p align="center">
-  <a href="https://tailwindcss.com" target="_blank">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tailwindlabs/tailwindcss/HEAD/.github/logo-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tailwindlabs/tailwindcss/HEAD/.github/logo-light.svg">
-      <img alt="Tailwind CSS" src="https://raw.githubusercontent.com/tailwindlabs/tailwindcss/HEAD/.github/logo-light.svg" width="350" height="70" style="max-width: 100%;">
-    </picture>
-  </a>
-</p>
+# Tailwind CSS
 
-<p align="center">
-  A utility-first CSS framework for rapidly building custom user interfaces.
-</p>
+A utility-first CSS framework for building custom user interfaces.
 
-<p align="center">
-    <a href="https://github.com/tailwindlabs/tailwindcss/actions"><img src="https://img.shields.io/github/actions/workflow/status/tailwindlabs/tailwindcss/ci.yml?branch=main" alt="Build Status"></a>
-    <a href="https://www.npmjs.com/package/tailwindcss"><img src="https://img.shields.io/npm/dt/tailwindcss.svg" alt="Total Downloads"></a>
-    <a href="https://github.com/tailwindlabs/tailwindcss/releases"><img src="https://img.shields.io/npm/v/tailwindcss.svg" alt="Latest Release"></a>
-    <a href="https://github.com/tailwindlabs/tailwindcss/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/tailwindcss.svg" alt="License"></a>
-</p>
+Tailwind CSS lets you style interfaces with utility classes in your markup. It scans your source files for class candidates and generates the corresponding CSS.
 
----
+## Quick start
 
-## Documentation
+For an existing Vite project, install Tailwind CSS and its Vite plugin:
 
-For full documentation, visit [tailwindcss.com](https://tailwindcss.com).
+```sh
+npm install tailwindcss
+npm install @tailwindcss/vite
+```
 
-## Community
+Add the plugin to your Vite configuration:
 
-For help, discussion about best practices, or feature ideas:
+```ts
+import tailwindcss from '@tailwindcss/vite'
+import { defineConfig } from 'vite'
 
-[Discuss Tailwind CSS on GitHub](https://github.com/tailwindlabs/tailwindcss/discussions)
+export default defineConfig({
+  plugins: [tailwindcss()],
+})
+```
+
+Import Tailwind in your CSS file:
+
+```css
+@import 'tailwindcss';
+```
+
+With that CSS loaded by your page, use utility classes in your markup:
+
+```html
+<div class="underline m-2">Hello, world!</div>
+```
+
+For other integrations and full usage guides, visit the [Tailwind CSS documentation](https://tailwindcss.com).
+
+## Repository structure
+
+| Area | Path | Purpose |
+| --- | --- | --- |
+| Core | [`packages/tailwindcss`](packages/tailwindcss) | CSS framework and compiler |
+| Scanner | [`crates/oxide`](crates/oxide) | Rust source scanning and candidate extraction |
+| CLI | [`packages/@tailwindcss-cli`](packages/@tailwindcss-cli) | Command-line tool |
+| Vite plugin | [`packages/@tailwindcss-vite`](packages/@tailwindcss-vite) | Vite integration |
+| PostCSS plugin | [`packages/@tailwindcss-postcss`](packages/@tailwindcss-postcss) | PostCSS integration |
+| Integration tests | [`integrations`](integrations) | Tests for the CLI, build-tool integrations, and other packages |
+| Playgrounds | [`playgrounds`](playgrounds) | Example projects for testing changes |
 
 ## Contributing
 
-If you're interested in contributing to Tailwind CSS, please read our [contributing docs](https://github.com/tailwindlabs/tailwindcss/blob/main/.github/CONTRIBUTING.md) **before submitting a pull request**.
+Read the [contributing guide](.github/CONTRIBUTING.md) for requirements, setup, testing, and the pull request process before submitting a change.
+
+For help, best practices, or feature ideas, join the [GitHub discussions](https://github.com/tailwindlabs/tailwindcss/discussions).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
