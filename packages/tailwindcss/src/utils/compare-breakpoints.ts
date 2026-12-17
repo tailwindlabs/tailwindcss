@@ -1,25 +1,26 @@
-export function compareBreakpoints(a: string, z: string, direction: 'asc' | 'desc') {
-  if (a === z) return 0
-
+function getBreakpointBucket(value: string): string {
   // Assumption: when a `(` exists, we are dealing with a CSS function.
   //
   // E.g.: `calc(100% - 1rem)`
-  let aIsCssFunction = a.indexOf('(')
-  let zIsCssFunction = z.indexOf('(')
+  let fnIndex = value.indexOf('(')
+  if (fnIndex !== -1) {
+    return value.slice(0, fnIndex).toLowerCase()
+  }
 
-  let aBucket =
-    aIsCssFunction === -1
-      ? // No CSS function found, bucket by unit instead
-        a.replace(/[\d.]+/g, '')
-      : // CSS function found, bucket by function name
-        a.slice(0, aIsCssFunction)
+  // No CSS function found, bucket by normalized unit (ignoring sign, digits, and exponent)
+  let match = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?(.*)$/i.exec(value)
+  if (match) {
+    return match[1].toLowerCase()
+  }
 
-  let zBucket =
-    zIsCssFunction === -1
-      ? // No CSS function found, bucket by unit
-        z.replace(/[\d.]+/g, '')
-      : // CSS function found, bucket by function name
-        z.slice(0, zIsCssFunction)
+  return value.replace(/[\d.]+/g, '').toLowerCase()
+}
+
+export function compareBreakpoints(a: string, z: string, direction: 'asc' | 'desc') {
+  if (a === z) return 0
+
+  let aBucket = getBreakpointBucket(a)
+  let zBucket = getBreakpointBucket(z)
 
   let order =
     // Compare by bucket name
