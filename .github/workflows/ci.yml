@@ -104,7 +104,16 @@ jobs:
         if: matrix.runner.name == 'Linux'
 
       - name: Test
-        run: pnpm run test
+        id: tests
+        run: pnpm run test --reporter=default --reporter=json --outputFile.json=.vitest-ci.json
+
+      - name: Show failing Vitest assertions
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' && hashFiles('.vitest-ci.json') != '' }}
+        continue-on-error: true
+        uses: Mattbusel/throng/actions/test-summary@5fc62f88f474d9072680c1f35a4ecf9566f3611a
+        with:
+          report: .vitest-ci.json
+          token: ''
 
       - name: Install Playwright Browsers
         run: npx playwright install --with-deps
