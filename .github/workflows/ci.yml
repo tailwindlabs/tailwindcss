@@ -105,7 +105,7 @@ jobs:
 
       - name: Test
         id: tests
-        run: pnpm run test --reporter=default --reporter=json --outputFile.json=.vitest-ci.json
+        run: pnpm run test --reporter=default --reporter=github-actions --reporter=json --outputFile.json=.vitest-ci.json
 
       - name: Show failing Vitest assertions
         if: ${{ !cancelled() && steps.tests.outcome == 'failure' && hashFiles('.vitest-ci.json') != '' }}
