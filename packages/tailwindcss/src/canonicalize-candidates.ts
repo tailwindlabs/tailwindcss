@@ -1743,7 +1743,7 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
         spacingMultiplier = Math.abs(spacingMultiplier)
       }
 
-      for (let root of Array.from(designSystem.utilities.keys('functional')).sort(
+      for (let root of functionalUtilityRootsForSpeculativeLookup(designSystem).sort(
         // Sort negative roots after positive roots so that we can try
         // `mt-*` before `-mt-*`. This is especially useful in situations where
         // `-mt-[0px]` can be translated to `mt-[0px]`.
@@ -3315,7 +3315,7 @@ function createDynamicUtilitiesCache(
           continue
         }
 
-        for (let root of designSystem.utilities.keys('functional')) {
+        for (let root of functionalUtilityRootsForSpeculativeLookup(designSystem)) {
           if (root === parsedCandidate.root) continue // Skip self
 
           let replacement = printUnprefixedCandidate(designSystem, {
@@ -3339,6 +3339,22 @@ function createDynamicUtilitiesCache(
       return result
     })
   })
+}
+
+// Plugin functional callbacks (`matchUtilities` / `matchComponents`) are opaque
+// functions that may warn, log, or perform side effects on arbitrary inputs,
+// so speculative canonicalization should not synthesize unrequested candidates
+// for them. Named values declared in `options.values` are still indexed by
+// `PRE_COMPUTED_UTILITIES_KEY` and `STATIC_UTILITIES_KEY`.
+function functionalUtilityRootsForSpeculativeLookup(designSystem: DesignSystem): string[] {
+  return designSystem.utilities
+    .keys('functional')
+    .filter(
+      (root) =>
+        !designSystem.utilities
+          .get(root)
+          .some((utility) => utility.kind === 'functional' && utility.options?.fromPlugin),
+    )
 }
 
 // For all static utilities in the system, compute a lookup table that maps the

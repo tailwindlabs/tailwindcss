@@ -2379,6 +2379,119 @@ describe('regressions', () => {
     let countAfter = keysSpy.mock.calls.length
     expect(countAfter).toBe(countBefore)
   })
+
+  // https://github.com/tailwindlabs/tailwindcss/issues/20841
+  test(
+    'does not invoke plugin matchComponents or matchUtilities callbacks with unrelated arbitrary values',
+    { timeout },
+    async () => {
+      let seen: string[] = []
+      let designSystem = await __unstable__loadDesignSystem(
+        css`
+          @import 'tailwindcss';
+          @plugin './plugin.js';
+        `,
+        {
+          async loadStylesheet(_, base) {
+            return {
+              base,
+              path: '',
+              content: '@tailwind utilities;',
+            }
+          },
+          async loadModule() {
+            return {
+              base: '',
+              path: '',
+              module: plugin(({ matchComponents, matchUtilities }) => {
+                matchComponents({
+                  glyph: (value) => {
+                    seen.push(`glyph:${value}`)
+                    return {}
+                  },
+                })
+                matchUtilities({
+                  custom: (value) => {
+                    seen.push(`custom:${value}`)
+                    return {}
+                  },
+                })
+              }),
+            }
+          },
+        },
+      )
+
+      // Speculative collapsing (`rounded-[10px]`) and arbitrary-property lookups
+      // (`[writing-mode:vertical-rl]`) should not pass unrelated arbitrary values
+      // to plugin callbacks.
+      expect(
+        designSystem.canonicalizeCandidates(['flex', 'rounded-[10px]'], { collapse: true }),
+      ).toEqual(['flex', 'rounded-[10px]'])
+      expect(
+        designSystem.canonicalizeCandidates(['[writing-mode:vertical-rl]'], { collapse: false }),
+      ).toEqual(['[writing-mode:vertical-rl]'])
+      expect(
+        designSystem.canonicalizeCandidates(['mt-[10px]', 'mb-[10px]'], {
+          collapse: true,
+          logicalToPhysical: true,
+        }),
+      ).toEqual(['my-[10px]'])
+      expect(seen).toEqual([])
+
+      // Requesting the plugin candidate explicitly afterwards should still invoke
+      // its callback instead of hitting a cached speculative lookup.
+      expect(designSystem.candidatesToCss(['glyph-[10px]'])).toEqual([null])
+      expect(seen).toEqual(['glyph:10px'])
+    },
+  )
+
+  test(
+    'still canonicalizes named values declared via plugin matchUtilities',
+    { timeout },
+    async () => {
+      let seen: string[] = []
+      let designSystem = await __unstable__loadDesignSystem(
+        css`
+          @import 'tailwindcss';
+          @plugin './plugin.js';
+        `,
+        {
+          async loadStylesheet(_, base) {
+            return {
+              base,
+              path: '',
+              content: '@tailwind utilities;',
+            }
+          },
+          async loadModule() {
+            return {
+              base: '',
+              path: '',
+              module: plugin(({ matchUtilities }) => {
+                matchUtilities(
+                  {
+                    tab: (value) => {
+                      seen.push(value)
+                      return { tabSize: value }
+                    },
+                  },
+                  { values: { 2: '2', 4: '4' } },
+                )
+              }),
+            }
+          },
+        },
+      )
+
+      expect(designSystem.canonicalizeCandidates(['[tab-size:4]'])).toEqual(['tab-4'])
+      expect(seen).not.toContain('vertical-rl')
+      expect(
+        designSystem.canonicalizeCandidates(['[writing-mode:vertical-rl]'], { collapse: false }),
+      ).toEqual(['[writing-mode:vertical-rl]'])
+      expect(seen).not.toContain('vertical-rl')
+    },
+  )
 })
 
 describe('normalizeEscapes', () => {
