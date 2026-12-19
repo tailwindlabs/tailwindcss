@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
-import { __unstable__loadDesignSystem } from '.'
+import { __unstable__loadDesignSystem, compile } from '.'
 import { intersection, normalizeEscapes } from './canonicalize-candidates'
 import { cartesian } from './cartesian'
 import type { CanonicalizeOptions } from './intellisense'
@@ -1565,6 +1565,133 @@ describe('options', () => {
 })
 
 describe('regressions', () => {
+  // https://github.com/schoero/eslint-plugin-better-tailwindcss/issues/307
+  describe.each(['minimal', 'light/dark'])('theme alias compilation (%s)', (fixture) => {
+    describe.each(['@theme', '@theme inline'])('%s', (theme) => {
+      test.each(['cold', 'named-first', 'important'])(
+        'preserves canonical aliases and generated CSS (%s)',
+        { timeout },
+        async (order) => {
+          let designSystem = await __unstable__loadDesignSystem(
+            css`
+              ${fixture === 'minimal' ? '@tailwind utilities;' : "@import 'tailwindcss';"}
+
+              ${
+                fixture === 'light/dark'
+                  ? css`
+                      @layer theme {
+                        :root,
+                        .lightMode {
+                          --text-primary: var(--color-gray-950);
+                        }
+                        .darkMode {
+                          --text-primary: var(--color-white);
+                        }
+                      }
+                    `
+                  : ''
+              }
+
+              ${theme} {
+                --color-text-primary: var(--text-primary);
+              }
+            `,
+            {
+              base: __dirname,
+              async loadStylesheet(id, base) {
+                let file =
+                  id === 'tailwindcss'
+                    ? path.resolve(__dirname, '../index.css')
+                    : path.resolve(base, id)
+                return {
+                  path: file,
+                  base: path.dirname(file),
+                  content: fs.readFileSync(file, 'utf8'),
+                }
+              },
+            },
+          )
+          let suffix = order === 'important' ? '!' : ''
+          let candidate = `text-(--text-primary)${suffix}`
+          let named = `text-text-primary${suffix}`
+          let expected = theme === '@theme inline' ? named : candidate
+          let value = theme === '@theme inline' ? '--text-primary' : '--color-text-primary'
+          let declaration = `color: var(${value})${suffix ? ' !important' : ''};`
+
+          if (order === 'named-first') {
+            expect(designSystem.candidatesToCss([named])[0]).toContain(declaration)
+          }
+
+          expect(
+            designSystem.canonicalizeCandidates([candidate], {
+              collapse: true,
+              logicalToPhysical: true,
+            }),
+          ).toEqual([expected])
+          expect(designSystem.candidatesToCss([named])[0]).toContain(declaration)
+        },
+      )
+    })
+  })
+
+  test('retains an overridable theme variable after previewing its inline alias', async () => {
+    let input = css`
+      @tailwind utilities;
+      @theme inline {
+        --color-brand: var(--ink);
+      }
+      .dark {
+        --color-brand: blue;
+        --ink: red;
+      }
+    `
+    let designSystem = await __unstable__loadDesignSystem(input)
+    designSystem.candidatesToCss(['bg-brand'])
+
+    let classes = designSystem.canonicalizeCandidates(['bg-(--color-brand)'])
+    expect((await compile(input)).build(classes)).toContain('background-color: var(--color-brand);')
+    expect(designSystem.canonicalizeCandidates(['bg-(--ink)'])).toEqual(['bg-brand'])
+  })
+
+  test('does not count a line-height variable as the font size', async () => {
+    let designSystem = await __unstable__loadDesignSystem(css`
+      @tailwind utilities;
+      @theme inline {
+        --text-title: VAR(--scale);
+      }
+    `)
+
+    let candidate = 'text-(length:--text-title)/(--scale)'
+    expect(designSystem.canonicalizeCandidates([candidate])).toEqual([candidate])
+  })
+
+  test('keeps a variable modifier when shortening an inline constant', async () => {
+    let designSystem = await __unstable__loadDesignSystem(css`
+      @tailwind utilities;
+      @theme inline {
+        --color-brand: red;
+      }
+    `)
+
+    expect(designSystem.canonicalizeCandidates(['bg-(--color-brand)/(--alpha)'])).toEqual([
+      'bg-brand/(--alpha)',
+    ])
+  })
+
+  test('does not combine variables from different theme views', async () => {
+    let designSystem = await __unstable__loadDesignSystem(css`
+      @tailwind utilities;
+      @theme inline {
+        --color-alias: var(--source);
+      }
+    `)
+
+    // Neither view of the named utility preserves both fallback variables.
+    expect(
+      designSystem.canonicalizeCandidates(['text-[var(--color-alias,var(--source))]']),
+    ).not.toContain('text-alias')
+  })
+
   // https://github.com/tailwindlabs/tailwindcss/issues/20539
   test(
     'collapsing keeps the winning candidate instead of a theme value that only matches by default',
