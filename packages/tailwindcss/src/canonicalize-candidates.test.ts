@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { __unstable__loadDesignSystem } from '.'
+import { __unstable__loadDesignSystem, compile } from '.'
 import { intersection } from './canonicalize-candidates'
 import { cartesian } from './cartesian'
 import type { CanonicalizeOptions } from './intellisense'
@@ -1531,6 +1531,50 @@ describe('regressions', () => {
         },
       )
     })
+  })
+
+  test('retains an overridable theme variable after previewing its inline alias', async () => {
+    let input = css`
+      @tailwind utilities;
+      @theme inline {
+        --color-brand: var(--ink);
+      }
+      .dark {
+        --color-brand: blue;
+        --ink: red;
+      }
+    `
+    let designSystem = await __unstable__loadDesignSystem(input)
+    designSystem.candidatesToCss(['bg-brand'])
+
+    let classes = designSystem.canonicalizeCandidates(['bg-(--color-brand)'])
+    expect((await compile(input)).build(classes)).toContain('background-color: var(--color-brand);')
+    expect(designSystem.canonicalizeCandidates(['bg-(--ink)'])).toEqual(['bg-brand'])
+  })
+
+  test('does not count a line-height variable as the font size', async () => {
+    let designSystem = await __unstable__loadDesignSystem(css`
+      @tailwind utilities;
+      @theme inline {
+        --text-title: VAR(--scale);
+      }
+    `)
+
+    let candidate = 'text-(length:--text-title)/(--scale)'
+    expect(designSystem.canonicalizeCandidates([candidate])).toEqual([candidate])
+  })
+
+  test('keeps a variable modifier when shortening an inline constant', async () => {
+    let designSystem = await __unstable__loadDesignSystem(css`
+      @tailwind utilities;
+      @theme inline {
+        --color-brand: red;
+      }
+    `)
+
+    expect(designSystem.canonicalizeCandidates(['bg-(--color-brand)/(--alpha)'])).toEqual([
+      'bg-brand/(--alpha)',
+    ])
   })
 
   test('does not combine variables from different theme views', async () => {

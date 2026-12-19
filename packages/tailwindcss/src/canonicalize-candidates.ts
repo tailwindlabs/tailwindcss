@@ -1304,7 +1304,7 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
     if (
       !allVariablesAreUsed(designSystem, candidate, replacementCandidate) &&
       !temporarilyDisableThemeInline(designSystem, () =>
-        allVariablesAreUsed(designSystem, candidate, replacementCandidate),
+        allVariablesAreUsed(designSystem, candidate, replacementCandidate, true),
       )
     ) {
       continue
@@ -1487,6 +1487,7 @@ function allVariablesAreUsed(
   designSystem: DesignSystem,
   candidate: Candidate,
   replacement: Candidate,
+  checkingNamespace = false,
 ) {
   let value: string | null = null
 
@@ -1517,6 +1518,21 @@ function allVariablesAreUsed(
   walk(ValueParser.parse(value), (node) => {
     if (node.kind === 'function' && node.value === 'var') {
       let variable = node.nodes[0].value
+
+      // A namespace match can recover an inline constant, but an inline alias
+      // would replace an explicitly referenced variable with a different one.
+      if (checkingNamespace) {
+        let prefix = designSystem.theme.prefix
+        let key =
+          prefix && variable.startsWith(`--${prefix}-`)
+            ? `--${variable.slice(prefix.length + 3)}`
+            : variable
+        if (designSystem.resolveThemeValue(key)?.toLowerCase().includes('var(')) {
+          isSafeMigration = false
+          return WalkAction.Stop
+        }
+      }
+
       let r = new RegExp(`var\\(${variable}[,)]\\s*`, 'g')
       if (
         // We need to check if the variable is used in the replacement
