@@ -2096,6 +2096,45 @@ describe('regressions', () => {
     ])
   })
 
+  // https://github.com/tailwindlabs/tailwindcss/issues/20846
+  test.each(['css-first', 'canonicalization-first'])(
+    'keeps theme inline utility compilation independent of call order (%s)',
+    async (order) => {
+      let designSystem = await __unstable__loadDesignSystem(
+        css`
+          @tailwind utilities;
+          @theme inline {
+            --color-text-primary: var(--text-primary);
+          }
+        `,
+        { base: __dirname },
+      )
+
+      function checkCss() {
+        expect(designSystem.candidatesToCss(['text-text-primary'])).toEqual([
+          '.text-text-primary {\n  color: var(--text-primary);\n}\n',
+        ])
+      }
+
+      function checkCanonicalization() {
+        expect(designSystem.canonicalizeCandidates(['text-(--text-primary)'])).toEqual([
+          'text-(--text-primary)',
+        ])
+      }
+
+      if (order === 'css-first') {
+        checkCss()
+        checkCanonicalization()
+      } else {
+        checkCanonicalization()
+        checkCss()
+      }
+
+      checkCss()
+      checkCanonicalization()
+    },
+  )
+
   // https://github.com/tailwindlabs/tailwindcss-intellisense/issues/1610
   test('does not merge utilities whose theme variables resolve to CSS-wide keywords', async () => {
     let designSystem = await __unstable__loadDesignSystem(
