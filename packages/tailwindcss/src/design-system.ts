@@ -30,6 +30,8 @@ import { WalkAction, walk } from './walk'
 export const enum CompileAstFlags {
   None = 0,
   RespectImportant = 1 << 0,
+  // Keep ASTs compiled with temporarily disabled theme inlining in a separate cache.
+  ThemeInlineDisabled = 1 << 1,
 }
 
 export type DesignSystem = {
@@ -49,6 +51,7 @@ export type DesignSystem = {
   parseCandidate(candidate: string): Readonly<Candidate>[]
   parseVariant(variant: string): Readonly<Variant> | null
   compileAstNodes(candidate: Candidate, flags?: CompileAstFlags): ReturnType<typeof compileAstNodes>
+  withCompileAstFlags<T>(flags: CompileAstFlags, cb: () => T): T
 
   printCandidate(candidate: Candidate): string
   printVariant(variant: Variant): string
@@ -81,6 +84,7 @@ export function buildDesignSystem(
     Array.from(parseCandidate(candidate, designSystem)),
   )
 
+  let compileAstFlags = CompileAstFlags.None
   let compiledAstNodes = new DefaultMap<number>((flags) => {
     return new DefaultMap<Candidate>((candidate) => {
       let ast = compileAstNodes(candidate, designSystem, flags)
@@ -179,7 +183,16 @@ export function buildDesignSystem(
       return parsedVariants.get(variant)
     },
     compileAstNodes(candidate: Candidate, flags = CompileAstFlags.RespectImportant) {
-      return compiledAstNodes.get(flags).get(candidate)
+      return compiledAstNodes.get(flags | compileAstFlags).get(candidate)
+    },
+    withCompileAstFlags(flags, cb) {
+      let previousFlags = compileAstFlags
+      compileAstFlags |= flags
+      try {
+        return cb()
+      } finally {
+        compileAstFlags = previousFlags
+      }
     },
 
     printCandidate(candidate: Candidate) {
