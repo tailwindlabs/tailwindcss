@@ -1,4 +1,6 @@
 use fxhash::{FxHashMap, FxHashSet};
+#[cfg(not(target_family = "wasm"))]
+use rayon::prelude::*;
 use std::path::PathBuf;
 use tracing::event;
 
@@ -11,57 +13,71 @@ pub struct GlobEntry {
     pub pattern: String,
 }
 
-pub fn hoist_static_glob_parts(entries: &Vec<GlobEntry>, emit_parent_glob: bool) -> Vec<GlobEntry> {
-    let mut result = vec![];
+fn hoist_one(entry: &GlobEntry, emit_parent_glob: bool) -> Vec<GlobEntry> {
+    let (static_part, dynamic_part) = split_pattern(&entry.pattern);
 
-    for entry in entries {
-        let (static_part, dynamic_part) = split_pattern(&entry.pattern);
+    let base: PathBuf = entry.base.clone().into();
+    let base = match static_part {
+        Some(static_part) => base.join(static_part),
+        None => base,
+    };
 
-        let base: PathBuf = entry.base.clone().into();
-        let base = match static_part {
-            Some(static_part) => base.join(static_part),
-            None => base,
-        };
-
-        let base = match dunce::canonicalize(&base) {
-            Ok(base) => base,
-            Err(err) => {
-                event!(tracing::Level::ERROR, "Failed to resolve glob: {:?}", err);
-                // If we can't resolve the new base on disk, let's just skip this entry.
-                continue;
-            }
-        };
-
-        let pattern = match dynamic_part {
-            Some(dynamic_part) => dynamic_part,
-            None => {
-                if base.is_dir() {
-                    "**/*".to_owned()
-                } else {
-                    "".to_owned()
-                }
-            }
-        };
-
-        // If the base path is a file, then we want to move the file to the pattern, and point the
-        // directory to the base. This is necessary for file watchers that can only listen to
-        // folders.
-        if emit_parent_glob && pattern.is_empty() && base.is_file() {
-            result.push(GlobEntry {
-                // SAFETY: `parent()` will be available because we verify `base` is a file, thus a
-                // parent folder exists.
-                base: base.parent().unwrap().to_string_lossy().to_string(),
-                // SAFETY: `file_name()` will be available because we verify `base` is a file.
-                pattern: base.file_name().unwrap().to_string_lossy().to_string(),
-            });
+    let base = match dunce::canonicalize(&base) {
+        Ok(base) => base,
+        Err(err) => {
+            event!(tracing::Level::ERROR, "Failed to resolve glob: {:?}", err);
+            // If we can't resolve the new base on disk, let's just skip this entry.
+            return Vec::new();
         }
+    };
 
+    let pattern = match dynamic_part {
+        Some(dynamic_part) => dynamic_part,
+        None => {
+            if base.is_dir() {
+                "**/*".to_owned()
+            } else {
+                "".to_owned()
+            }
+        }
+    };
+
+    let mut result = Vec::with_capacity(2);
+
+    // If the base path is a file, then we want to move the file to the pattern, and point the
+    // directory to the base. This is necessary for file watchers that can only listen to
+    // folders.
+    if emit_parent_glob && pattern.is_empty() && base.is_file() {
         result.push(GlobEntry {
-            base: base.to_string_lossy().to_string(),
-            pattern,
+            // SAFETY: `parent()` will be available because we verify `base` is a file, thus a
+            // parent folder exists.
+            base: base.parent().unwrap().to_string_lossy().to_string(),
+            // SAFETY: `file_name()` will be available because we verify `base` is a file.
+            pattern: base.file_name().unwrap().to_string_lossy().to_string(),
         });
     }
 
+    result.push(GlobEntry {
+        base: base.to_string_lossy().to_string(),
+        pattern,
+    });
+
+    result
+}
+
+pub fn hoist_static_glob_parts(entries: &Vec<GlobEntry>, emit_parent_glob: bool) -> Vec<GlobEntry> {
+    #[cfg(not(target_family = "wasm"))]
+    if entries.len() > 16 {
+        return entries
+            .par_iter()
+            .flat_map(|entry| hoist_one(entry, emit_parent_glob))
+            .collect();
+    }
+
+    let mut result = Vec::with_capacity(entries.len());
+    for entry in entries {
+        result.extend(hoist_one(entry, emit_parent_glob));
+    }
     result
 }
 
@@ -88,6 +104,7 @@ pub fn hoist_static_glob_parts(entries: &Vec<GlobEntry>, emit_parent_glob: bool)
 /// tailwind --pwd ./project/pages --content "**/*.js"
 /// tailwind --pwd ./project/components --content "**/*.js"
 /// ```
+#[tracing::instrument(skip_all)]
 pub fn optimize_patterns(entries: &Vec<GlobEntry>) -> Vec<GlobEntry> {
     let entries = hoist_static_glob_parts(entries, true);
 

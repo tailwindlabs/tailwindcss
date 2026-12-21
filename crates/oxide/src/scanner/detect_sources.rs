@@ -1,11 +1,8 @@
 use crate::scanner::auto_source_detection::IGNORED_CONTENT_DIRS;
 use crate::GlobEntry;
-use fxhash::FxHashSet;
-use globwalk::DirEntry;
-use std::cmp::Ordering;
-use std::path::PathBuf;
+use fxhash::{FxHashMap, FxHashSet};
+use std::path::{Path, PathBuf};
 use std::sync;
-use walkdir::WalkDir;
 
 static KNOWN_EXTENSIONS: sync::LazyLock<Vec<&'static str>> = sync::LazyLock::new(|| {
     include_str!("fixtures/template-extensions.txt")
@@ -18,19 +15,12 @@ static KNOWN_EXTENSIONS: sync::LazyLock<Vec<&'static str>> = sync::LazyLock::new
         .collect()
 });
 
-// Sorting to make sure that we always see the directories before the files. Also sorting
-// alphabetically by default.
-fn sort_by_dir_and_name(a: &DirEntry, z: &DirEntry) -> Ordering {
-    match (a.file_type().is_dir(), z.file_type().is_dir()) {
-        (true, false) => Ordering::Less,
-        (false, true) => Ordering::Greater,
-        _ => a.file_name().cmp(z.file_name()),
-    }
-}
-
+#[tracing::instrument(skip_all)]
 pub fn resolve_globs(
     base: PathBuf,
     dirs: &FxHashSet<PathBuf>,
+    symlink_dirs: &FxHashSet<PathBuf>,
+    skipped_dirs: &[PathBuf],
     extensions: &FxHashSet<String>,
 ) -> Vec<GlobEntry> {
     // A list of known extensions + a list of extensions we found in the project.
@@ -44,94 +34,97 @@ pub fn resolve_globs(
     let forced_static_directories: FxHashSet<PathBuf> =
         FxHashSet::from_iter(vec![base.join("public")]);
 
-    // All directories where we can safely use deeply nested globs to watch all files.
-    // In other comments we refer to these as "deep glob directories" or similar.
-    //
-    // E.g.: `./src/**/*.{html,js}`
-    let mut deep_globable_directories: FxHashSet<PathBuf> = Default::default();
-
     // All directories where we can only use shallow globs to watch all direct files but not
-    // folders.
-    // In other comments we refer to these as "shallow glob directories" or similar.
-    //
+    // folders because a descendant directory is ignored.
     // E.g.: `./src/*/*.{html,js}`
     let mut shallow_globable_directories: FxHashSet<PathBuf> = Default::default();
 
-    // Collect all valid paths from the root. This will already filter out ignored files, unknown
-    // extensions and binary files.
-    let mut it = WalkDir::new(&base)
-        .sort_by(sort_by_dir_and_name)
-        .into_iter();
-
-    // Figure out all the shallow globable directories.
-    while let Some(Ok(entry)) = it.next() {
-        let path = entry.path();
-        if !path.is_dir() {
+    for skipped in skipped_dirs {
+        // If another source explicitly included this directory, it is not ignored.
+        if dirs.contains(skipped) || !skipped.starts_with(&base) {
             continue;
         }
 
-        if !dirs.contains(path) {
-            let mut path = path;
-            while let Some(parent) = path.parent() {
-                if parent == base {
-                    break;
-                }
+        let Some(parent) = skipped.parent() else {
+            continue;
+        };
+        if parent == base {
+            continue;
+        }
 
-                shallow_globable_directories.insert(parent.to_path_buf());
-                path = parent
+        // Match non-symlink-following directory traversal: ignored directories inside a symlinked
+        // directory do not turn that symlinked directory or its ancestors into shallow globs.
+        let mut inside_symlink_dir = false;
+        let mut cur = parent;
+        while cur != base {
+            if symlink_dirs.contains(cur) {
+                inside_symlink_dir = true;
+                break;
             }
+            let Some(p) = cur.parent() else {
+                break;
+            };
+            cur = p;
+        }
+        if inside_symlink_dir {
+            continue;
+        }
 
-            it.skip_current_dir();
+        let mut cur = parent;
+        while cur != base {
+            if !shallow_globable_directories.insert(cur.to_path_buf()) {
+                break;
+            }
+            let Some(p) = cur.parent() else {
+                break;
+            };
+            cur = p;
         }
     }
 
-    // Figure out all the deep globable directories.
-    let mut it = WalkDir::new(&base)
-        .sort_by(sort_by_dir_and_name)
-        .into_iter();
-
-    while let Some(Ok(entry)) = it.next() {
-        let path = entry.path();
-        if path.is_file() {
+    // Build parent -> child directory adjacency purely in memory from the already-walked `dirs`.
+    let mut children_map: FxHashMap<&Path, Vec<&Path>> = FxHashMap::default();
+    for dir in dirs {
+        if dir == &base || !dir.starts_with(&base) {
             continue;
         }
-
-        if path == base {
-            continue;
+        if let Some(parent) = dir.parent() {
+            children_map.entry(parent).or_default().push(dir.as_path());
         }
+    }
 
+    // All directories where we can safely use deeply nested globs to watch all files.
+    // E.g.: `./src/**/*.{html,js}`
+    let mut deep_globable_directories: FxHashSet<PathBuf> = Default::default();
+    let mut stack: Vec<&Path> = children_map.remove(base.as_path()).unwrap_or_default();
+
+    while let Some(path) = stack.pop() {
         if IGNORED_CONTENT_DIRS
             .iter()
-            .any(|dir| match path.file_name() {
-                Some(name) => name == *dir,
-                None => false,
-            })
+            .any(|dir| path.file_name().is_some_and(|name| name == *dir))
         {
-            it.skip_current_dir();
-            continue;
-        }
-
-        if !dirs.contains(path) {
-            it.skip_current_dir();
             continue;
         }
 
         // Already marked as a shallow globable directory.
         if shallow_globable_directories.contains(path) {
+            if !symlink_dirs.contains(path) {
+                if let Some(children) = children_map.remove(path) {
+                    stack.extend(children);
+                }
+            }
             continue;
         }
 
         if forced_static_directories.contains(path) {
-            it.skip_current_dir();
             continue;
         }
 
         // Track deep globable directories.
         deep_globable_directories.insert(path.to_path_buf());
-        it.skip_current_dir();
     }
 
-    let mut extension_list = found_extensions.clone().into_iter().collect::<Vec<_>>();
+    let mut extension_list = found_extensions.into_iter().collect::<Vec<_>>();
 
     extension_list.sort();
 
