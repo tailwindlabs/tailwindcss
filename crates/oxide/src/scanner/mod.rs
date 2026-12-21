@@ -6,7 +6,7 @@ pub mod sources;
 
 use crate::extractor::{Extracted, Extractor};
 use crate::glob::optimize_patterns;
-use crate::scanner::cache::{CacheHitEntry, FileMeta, FreshFileEntry, LoadedCache};
+use crate::scanner::cache::{FileMeta, LoadedCache, SaveEntry};
 use crate::scanner::detect_sources::resolve_globs;
 use crate::scanner::sources::{
     public_source_entries_to_private_source_entries, PublicSourceEntry, SourceEntry, Sources,
@@ -101,9 +101,8 @@ pub struct Scanner {
     /// Whether we've completed at least one full scan.
     has_scanned_once: bool,
 
-    /// Whether `self.files`, `self.dirs`, and `self.extensions` have been populated since the last
-    /// `scan()` call.
-    files_discovered: bool,
+    /// Whether sources have been scanned since the last `scan()` call
+    sources_scanned: bool,
 }
 
 impl Scanner {
@@ -147,8 +146,11 @@ impl Scanner {
     }
 
     pub fn scan(&mut self) -> Vec<String> {
-        let (result, files) = self.discover_and_extract();
-        self.scanned_files = files;
+        self.sources_scanned = true;
+        self.scanned_files = self.discover_and_extract();
+
+        let mut result = self.candidates.iter().cloned().collect::<Vec<_>>();
+        result.par_sort_unstable();
         result
     }
 
@@ -279,7 +281,10 @@ impl Scanner {
 
     #[tracing::instrument(skip_all)]
     pub fn get_files(&mut self) -> Vec<String> {
-        self.discover_files_only();
+        if !self.sources_scanned {
+            self.sources_scanned = true;
+            let _ = self.walk_and_collect(None);
+        }
 
         self.files
             .par_iter()
@@ -298,7 +303,10 @@ impl Scanner {
             return globs.clone();
         }
 
-        self.discover_files_only();
+        if !self.sources_scanned {
+            self.sources_scanned = true;
+            let _ = self.walk_and_collect(None);
+        }
 
         let mut globs = vec![];
         for source in self.sources.iter() {
@@ -390,50 +398,22 @@ impl Scanner {
     }
 
     #[tracing::instrument(skip_all)]
-    fn discover_files_only(&mut self) {
-        if self.files_discovered {
-            return;
-        }
-        self.files_discovered = true;
-
+    fn walk_and_collect(
+        &mut self,
+        cache_file: Option<&Path>,
+    ) -> (
+        Vec<(PathBuf, String, Option<FileMeta>)>,
+        Option<LoadedCache>,
+    ) {
         let Some(walker) = &mut self.walker else {
-            return;
-        };
-
-        self.walk_skipped_dirs.lock().unwrap().clear();
-        let all_entries = walk_entries(walker, &self.walk_skipped_dirs);
-        self.skipped_dirs = std::mem::take(&mut *self.walk_skipped_dirs.lock().unwrap());
-        self.populate_discovered_entries(all_entries, false);
-    }
-
-    #[tracing::instrument(skip_all)]
-    fn discover_and_extract(&mut self) -> (Vec<String>, Vec<String>) {
-        self.files_discovered = true;
-
-        let Some(walker) = &mut self.walker else {
-            let mut result = self.candidates.iter().cloned().collect::<Vec<_>>();
-            result.par_sort_unstable();
-            return (result, vec![]);
-        };
-
-        let scan_start = SystemTime::now();
-        let cache_anchor = if !self.has_scanned_once {
-            self.cache_dir
-                .as_deref()
-                .map(|dir| cache::cache_anchor(&self.sources, dir))
-        } else {
-            None
-        };
-        let cache_file = match (self.cache_dir.as_deref(), cache_anchor.as_deref()) {
-            (Some(dir), Some(anchor)) => Some(cache::cache_file_path(dir, &self.sources, anchor)),
-            _ => None,
+            return (vec![], None);
         };
 
         self.walk_skipped_dirs.lock().unwrap().clear();
         let walk_skipped_dirs = &self.walk_skipped_dirs;
 
         #[cfg(not(target_family = "wasm"))]
-        let (all_entries, loaded_cache) = if let Some(ref cache_file) = cache_file {
+        let (all_entries, loaded_cache) = if let Some(cache_file) = cache_file {
             rayon::join(
                 || walk_entries(walker, walk_skipped_dirs),
                 || LoadedCache::load(cache_file),
@@ -445,39 +425,122 @@ impl Scanner {
         #[cfg(target_family = "wasm")]
         let (all_entries, loaded_cache) = (
             walk_entries(walker, walk_skipped_dirs),
-            cache_file.as_deref().and_then(LoadedCache::load),
+            cache_file.and_then(LoadedCache::load),
         );
 
         self.skipped_dirs = std::mem::take(&mut *self.walk_skipped_dirs.lock().unwrap());
 
-        let discovered_files = self.populate_discovered_entries(all_entries, true);
+        // Fresh state
+        self.files.clear();
+        self.dirs.clear();
+        self.symlink_dirs.clear();
+        self.extensions.clear();
+        self.globs = None;
 
-        let mut changed_files = Vec::with_capacity(discovered_files.len());
-        let mut miss_files: Vec<(PathBuf, String, Option<FileMeta>)> = Vec::new();
-        let mut used_cached_strings: Vec<bool> = loaded_cache
+        // Cache canonicalized folders in case a file itself is not symlinked, but any of the parent
+        // folders are symlinked.
+        let mut cached_canonical_dirs: FxHashMap<PathBuf, PathBuf> = FxHashMap::default();
+        let mut discovered_files = Vec::with_capacity(all_entries.len());
+
+        for entry in all_entries {
+            match entry {
+                WalkEntry::Dir { path, is_symlink } => {
+                    if is_symlink {
+                        self.symlink_dirs.insert(path.clone());
+                    }
+                    self.dirs.insert(path);
+                }
+                WalkEntry::File {
+                    path,
+                    meta,
+                    is_symlink,
+                } => {
+                    // Deduplicate: parallel walk can visit the same file from multiple threads
+                    if !self.files.insert(path.clone()) {
+                        continue;
+                    }
+
+                    // Track canonicalized paths in addition to potentially symlinked file paths
+                    let canonical = if is_symlink {
+                        dunce::canonicalize(&path).ok()
+                    } else {
+                        path.parent().and_then(|parent| {
+                            // Perf: cache the canonicalized parent path such that sibling files don't
+                            // have to canonicalize over and over again.
+                            let canonical_parent = cached_canonical_dirs
+                                .entry(parent.to_path_buf())
+                                .or_insert_with(|| {
+                                    dunce::canonicalize(parent)
+                                        .unwrap_or_else(|_| parent.to_path_buf())
+                                });
+
+                            if canonical_parent.as_path() != parent {
+                                path.file_name()
+                                    .map(|file_name| canonical_parent.join(file_name))
+                            } else {
+                                None
+                            }
+                        })
+                    };
+
+                    if let Some(canonical) = canonical {
+                        if canonical != path {
+                            self.files.insert(canonical);
+                        }
+                    }
+
+                    let extension = path
+                        .extension()
+                        .and_then(|x| x.to_str())
+                        .unwrap_or_default()
+                        .to_owned();
+                    self.extensions.insert(extension.clone());
+                    discovered_files.push((path, extension, meta));
+                }
+            }
+        }
+
+        (discovered_files, loaded_cache)
+    }
+
+    #[tracing::instrument(skip_all)]
+    fn discover_and_extract(&mut self) -> Vec<String> {
+        let scan_start = SystemTime::now();
+        let cache_anchor = (!self.has_scanned_once)
+            .then(|| {
+                self.cache_dir
+                    .as_deref()
+                    .map(|dir| cache::cache_anchor(&self.sources, dir))
+            })
+            .flatten();
+        let cache_file = self
+            .cache_dir
+            .as_deref()
+            .zip(cache_anchor.as_deref())
+            .map(|(dir, anchor)| cache::cache_file_path(dir, &self.sources, anchor));
+
+        let (discovered_files, loaded_cache) = self.walk_and_collect(cache_file.as_deref());
+
+        let mut changed_files = Vec::new();
+        let mut miss_files = Vec::new();
+        let mut kept_hits: Vec<(PathBuf, FileMeta, u32, u32)> = Vec::new();
+        let mut used_cached_strings = loaded_cache
             .as_ref()
             .map(|c| vec![false; c.strings.len()])
             .unwrap_or_default();
-        let mut kept_hits: Vec<(PathBuf, FileMeta, u32, u32)> = Vec::new();
-        let mut disk_cache_hits: usize = 0;
 
         for (path, extension, meta) in discovered_files {
             // On incremental scans, check file metadata to skip unchanged files.
-            // On the first scan, record metadata while resolving every file (via disk cache or
-            // fresh read).
+            // On the first scan, record metadata while resolving every file.
             let changed = if self.has_scanned_once {
                 match meta {
-                    Some(meta) => {
-                        let prev = self.mtimes.insert(path.clone(), meta);
-                        prev.is_none_or(|prev| prev != meta)
-                    }
+                    Some(meta) => self.mtimes.insert(path.clone(), meta) != Some(meta),
                     None => true,
                 }
             } else {
                 if let Some(meta) = meta {
                     self.mtimes.insert(path.clone(), meta);
                 }
-
                 true
             };
 
@@ -492,21 +555,18 @@ impl Scanner {
             if let (Some(cache), Some(anchor), Some(meta)) =
                 (&loaded_cache, cache_anchor.as_deref(), meta)
             {
-                if let Some(key) = cache::path_to_cache_key(&path, anchor) {
-                    if let Some(cached) = cache.files.get(key.as_ref()) {
-                        if cached.meta == meta {
-                            disk_cache_hits += 1;
-                            let start = cached.start as usize;
-                            let end = start + cached.len as usize;
-                            for &idx in &cache.indices[start..end] {
-                                used_cached_strings[idx as usize] = true;
-                            }
-                            if meta.is_safe_to_cache(scan_start) {
-                                kept_hits.push((path, meta, cached.start, cached.len));
-                            }
-                            continue;
-                        }
+                if let Some(cached) = cache::path_to_cache_key(&path, anchor)
+                    .and_then(|key| cache.files.get(key.as_ref()))
+                    .filter(|cached| cached.meta == meta)
+                {
+                    let start = cached.start as usize;
+                    for &idx in &cache.indices[start..start + cached.len as usize] {
+                        used_cached_strings[idx as usize] = true;
                     }
+                    if meta.is_safe_to_cache(scan_start) {
+                        kept_hits.push((path, meta, cached.start, cached.len));
+                    }
+                    continue;
                 }
             }
 
@@ -516,30 +576,17 @@ impl Scanner {
         // Ensure `mtimes` don't include stale files
         self.mtimes.retain(|path, _| self.files.contains(path));
 
-        if *SHOULD_TRACE && cache_file.is_some() {
-            event!(
-                tracing::Level::INFO,
-                "Disk cache: {} hit(s), {} miss(es)",
-                disk_cache_hits,
-                miss_files.len()
-            );
-        }
-
-        let mut sorted_result: Option<Vec<String>> = None;
-
         if let (Some(cache_dir), Some(cache_file), Some(anchor)) = (
             self.cache_dir.as_deref(),
-            &cache_file,
+            cache_file.as_deref(),
             cache_anchor.as_deref(),
         ) {
-            // Extract cache misses per file so each file's candidates can be persisted individually.
             let extracted_misses: Vec<(PathBuf, Option<FileMeta>, Vec<String>)> = miss_files
                 .into_par_iter()
                 .filter_map(|(path, ext, meta)| {
                     let content = std::fs::read(&path).ok()?;
                     event!(tracing::Level::INFO, "Reading {:?}", path);
-                    let candidates = extract_file_candidates(content, &ext);
-                    Some((path, meta, candidates))
+                    Some((path, meta, extract_file_candidates(content, &ext)))
                 })
                 .collect();
 
@@ -547,251 +594,72 @@ impl Scanner {
                 None => true,
                 Some(cache) => !extracted_misses.is_empty() || kept_hits.len() != cache.files.len(),
             };
-
             if cache_dirty {
-                let hit_entries: Vec<CacheHitEntry<'_>> = kept_hits
+                let mut entries: Vec<_> = kept_hits
                     .iter()
-                    .map(|(path, meta, start, len)| CacheHitEntry {
-                        path: path.as_path(),
-                        meta: *meta,
-                        start: *start,
-                        len: *len,
+                    .map(|(p, m, start, len)| {
+                        (
+                            p.as_path(),
+                            *m,
+                            SaveEntry::Cached {
+                                start: *start,
+                                len: *len,
+                            },
+                        )
                     })
                     .collect();
-
-                let fresh_entries: Vec<FreshFileEntry<'_>> = extracted_misses
-                    .iter()
-                    .filter_map(|(path, meta, candidates)| {
-                        let meta = (*meta)?;
-                        if !meta.is_safe_to_cache(scan_start) {
-                            return None;
-                        }
-                        Some(FreshFileEntry {
-                            path: path.as_path(),
-                            meta,
-                            candidates: candidates.as_slice(),
-                        })
-                    })
-                    .collect();
-
+                entries.extend(extracted_misses.iter().filter_map(|(p, meta, cands)| {
+                    let meta = (*meta).filter(|m| m.is_safe_to_cache(scan_start))?;
+                    Some((p.as_path(), meta, SaveEntry::Fresh(cands.as_slice())))
+                }));
                 cache::save(
                     cache_dir,
                     cache_file,
                     anchor,
                     loaded_cache.as_ref(),
-                    &hit_entries,
-                    &fresh_entries,
+                    &entries,
                 );
             }
 
-            if self.candidates.is_empty() && extracted_misses.is_empty() {
-                // Fast path: cache string table is already deduplicated and sorted.
-                if let Some(cache) = loaded_cache {
-                    let result: Vec<String> = used_cached_strings
-                        .into_iter()
-                        .zip(cache.strings.into_iter())
-                        .filter_map(|(used, candidate)| used.then_some(candidate))
-                        .collect();
-                    self.candidates.reserve(result.len());
-                    self.candidates.extend(result.iter().cloned());
-                    sorted_result = Some(result);
-                }
-            } else {
-                if let Some(cache) = loaded_cache {
-                    self.candidates.reserve(cache.strings.len());
-                    for (used, candidate) in used_cached_strings
-                        .into_iter()
-                        .zip(cache.strings.into_iter())
-                    {
-                        if used {
-                            self.candidates.insert(candidate);
-                        }
+            if let Some(cache) = loaded_cache {
+                self.candidates.reserve(cache.strings.len());
+                for (used, candidate) in used_cached_strings.into_iter().zip(cache.strings) {
+                    if used {
+                        self.candidates.insert(candidate);
                     }
                 }
-
-                for (_, _, candidates) in extracted_misses {
-                    self.candidates.extend(candidates);
-                }
+            }
+            for (_, _, candidates) in extracted_misses {
+                self.candidates.extend(candidates);
             }
         } else {
-            // Fast uncached path: extract directly into per-thread candidate sets without keeping
-            // full file blobs or per-file candidate vectors in memory.
-            let new_candidates = miss_files
+            let mut css_files = Vec::new();
+            let mut content_paths = Vec::new();
+            for (path, ext, _) in miss_files {
+                if ext == "css" {
+                    css_files.push(path);
+                } else {
+                    content_paths.push((path, ext));
+                }
+            }
+
+            let scanned_blobs: Vec<Vec<u8>> = content_paths
                 .into_par_iter()
-                .fold(FxHashSet::default, |mut acc, (path, ext, _)| {
-                    let Ok(content) = std::fs::read(&path) else {
-                        return acc;
-                    };
+                .filter_map(|(path, ext)| {
+                    let content = std::fs::read(&path).ok()?;
                     event!(tracing::Level::INFO, "Reading {:?}", path);
-                    extract_file_candidates_into(content, &ext, &mut acc);
-                    acc
+                    let processed = pre_process_input(content, &ext);
+                    (!processed.is_empty()).then_some(processed)
                 })
-                .reduce(Default::default, |mut a, b| {
-                    a.extend(b);
-                    a
-                });
+                .collect();
 
-            if self.candidates.is_empty() {
-                self.candidates = new_candidates;
-            } else {
-                self.candidates.extend(new_candidates);
-            }
+            self.extract_candidates(scanned_blobs, css_files);
         }
 
-        if !self.has_scanned_once {
-            self.has_scanned_once = true;
-        }
-
+        self.has_scanned_once = true;
         changed_files.par_sort_unstable();
-
-        let result = sorted_result.unwrap_or_else(|| {
-            let mut result = self.candidates.iter().cloned().collect::<Vec<_>>();
-            result.par_sort_unstable();
-            result
-        });
-
-        (result, changed_files)
+        changed_files
     }
-
-    #[tracing::instrument(skip_all)]
-    fn populate_discovered_entries(
-        &mut self,
-        all_entries: Vec<WalkEntry>,
-        collect_files: bool,
-    ) -> Vec<(PathBuf, String, Option<FileMeta>)> {
-        let mut discovered_files = if collect_files {
-            Vec::with_capacity(all_entries.len())
-        } else {
-            Vec::new()
-        };
-
-        // Fresh state
-        self.files.clear();
-        self.dirs.clear();
-        self.symlink_dirs.clear();
-        self.extensions.clear();
-        self.globs = None;
-
-        // First collect directories (and which directories are symlinks) so we can resolve
-        // canonical parent paths for regular files without calling `canonicalize()` on every
-        // non-symlinked directory.
-        let mut file_entries = Vec::with_capacity(all_entries.len());
-        for entry in all_entries {
-            match entry {
-                WalkEntry::Dir { path, is_symlink } => {
-                    if is_symlink {
-                        self.symlink_dirs.insert(path.clone());
-                    }
-                    self.dirs.insert(path);
-                }
-                WalkEntry::File {
-                    path,
-                    meta,
-                    is_symlink,
-                } => {
-                    file_entries.push((path, meta, is_symlink));
-                }
-            }
-        }
-
-        // Pre-canonicalize only source roots and symlinked directories (typically a handful of
-        // syscalls instead of thousands). Any non-symlinked child directory inherits its parent's
-        // canonical path directly in memory.
-        let mut cached_canonical_dirs: FxHashMap<PathBuf, PathBuf> = FxHashMap::default();
-        for source in self.sources.iter() {
-            let base = match source {
-                SourceEntry::Auto { base }
-                | SourceEntry::External { base }
-                | SourceEntry::Pattern { base, .. } => base,
-                SourceEntry::Ignored { .. } => continue,
-            };
-            cached_canonical_dirs
-                .entry(base.clone())
-                .or_insert_with(|| dunce::canonicalize(base).unwrap_or_else(|_| base.clone()));
-        }
-        for sym_dir in &self.symlink_dirs {
-            cached_canonical_dirs
-                .entry(sym_dir.clone())
-                .or_insert_with(|| {
-                    dunce::canonicalize(sym_dir).unwrap_or_else(|_| sym_dir.clone())
-                });
-        }
-        let has_canonical_remapping = cached_canonical_dirs.iter().any(|(k, v)| k != v);
-
-        for (path, meta, is_symlink) in file_entries {
-            // Deduplicate: parallel walk can visit the same file from multiple threads
-            if !self.files.insert(path.clone()) {
-                continue;
-            }
-
-            // Track canonicalized paths in addition to potentially symlinked file paths
-            let canonical = if is_symlink {
-                dunce::canonicalize(&path).ok()
-            } else if has_canonical_remapping {
-                path.parent().and_then(|parent| {
-                    let canonical_parent =
-                        resolve_canonical_dir(parent, &mut cached_canonical_dirs);
-                    if canonical_parent.as_path() != parent {
-                        path.file_name()
-                            .map(|file_name| canonical_parent.join(file_name))
-                    } else {
-                        None
-                    }
-                })
-            } else {
-                None
-            };
-
-            if let Some(canonical) = canonical {
-                if canonical != path {
-                    self.files.insert(canonical);
-                }
-            }
-
-            let extension = path
-                .extension()
-                .and_then(|x| x.to_str())
-                .unwrap_or_default()
-                .to_owned();
-
-            self.extensions.insert(extension.to_owned());
-
-            if collect_files {
-                discovered_files.push((path, extension, meta));
-            }
-        }
-
-        discovered_files
-    }
-}
-
-fn resolve_canonical_dir(dir: &Path, cached: &mut FxHashMap<PathBuf, PathBuf>) -> PathBuf {
-    if let Some(canonical) = cached.get(dir) {
-        return canonical.clone();
-    }
-
-    // Walk upward until we hit a pre-seeded source root or symlinked directory, then re-join
-    // the non-symlinked tail components without issuing filesystem syscalls.
-    let mut tail = Vec::new();
-    let mut cur = dir;
-    while let Some(parent) = cur.parent() {
-        if let Some(name) = cur.file_name() {
-            tail.push((cur.to_path_buf(), name.to_os_string()));
-        }
-        if let Some(canonical_ancestor) = cached.get(parent).cloned() {
-            let mut resolved = canonical_ancestor;
-            for (orig, name) in tail.into_iter().rev() {
-                resolved.push(name);
-                cached.insert(orig, resolved.clone());
-            }
-            return resolved;
-        }
-        cur = parent;
-    }
-
-    let canonical = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    cached.insert(dir.to_path_buf(), canonical.clone());
-    canonical
 }
 
 fn read_changed_content(c: ChangedContent) -> Option<Vec<u8>> {
@@ -850,42 +718,32 @@ fn read_all_files(changed_content: Vec<ChangedContent>) -> Vec<Vec<u8>> {
 }
 
 fn extract_file_candidates(content: Vec<u8>, ext: &str) -> Vec<String> {
-    let mut seen: FxHashSet<String> = FxHashSet::default();
-    extract_file_candidates_into(content, ext, &mut seen);
-    seen.into_iter().collect()
-}
-
-fn extract_file_candidates_into(content: Vec<u8>, ext: &str, out: &mut FxHashSet<String>) {
-    if ext == "css" {
-        extract_blob_into(&content, |mut e| e.extract_variables_from_css(), out);
+    let is_css = ext == "css";
+    let blob = if is_css {
+        content
     } else {
-        let processed = pre_process_input(content, ext);
-        if !processed.is_empty() {
-            extract_blob_into(&processed, |mut e| e.extract(), out);
-        }
-    }
-}
-
-fn extract_blob_into<H>(blob: &[u8], handle: H, out: &mut FxHashSet<String>)
-where
-    H: Fn(Extractor) -> Vec<Extracted>,
-{
-    for line in blob.split(|x| *x == b'\n') {
-        if line.is_empty() {
-            continue;
-        }
-
-        for extracted in handle(Extractor::new(line)) {
-            let bytes = match extracted {
+        pre_process_input(content, ext)
+    };
+    let mut seen: FxHashSet<String> = FxHashSet::default();
+    for line in blob.split(|x| *x == b'\n').filter(|l| !l.is_empty()) {
+        let mut extractor = Extractor::new(line);
+        let extracted = if is_css {
+            extractor.extract_variables_from_css()
+        } else {
+            extractor.extract()
+        };
+        for item in extracted {
+            let bytes = match item {
                 Extracted::Candidate(bytes) | Extracted::CssVariable(bytes) => bytes,
             };
             if let Ok(s) = std::str::from_utf8(bytes) {
-                if !out.contains(s) {
-                    out.insert(s.to_owned());
+                if !seen.contains(s) {
+                    seen.insert(s.to_owned());
                 }
             }
         }
     }
+    seen.into_iter().collect()
 }
 
 #[tracing::instrument(skip_all)]
@@ -1226,10 +1084,8 @@ fn create_walker(
         let path = entry.path();
 
         // Never scan our own cache directory even if it lives inside a non-gitignored root.
-        if let Some(ref cache_dir) = cache_dir {
-            if path.starts_with(cache_dir) {
-                return false;
-            }
+        if cache_dir.as_ref().is_some_and(|dir| path.starts_with(dir)) {
+            return false;
         }
 
         // Ensure the entries are matching any of the provided source patterns (this is

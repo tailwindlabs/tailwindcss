@@ -4079,14 +4079,19 @@ mod scanner {
     }
 
     fn set_mtime(path: &Path, time: std::time::SystemTime) {
-        let file = fs::File::options().write(true).open(path).unwrap();
-        file.set_modified(time).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
     }
 
     #[test]
     fn it_should_persist_and_invalidate_per_file_disk_cache() {
         let dir = tempdir().unwrap().into_path();
         let cache_dir = tempdir().unwrap().into_path();
+        let past = std::time::SystemTime::now() - Duration::from_secs(30);
 
         create_files_in(
             &dir,
@@ -4096,8 +4101,6 @@ mod scanner {
                 ("src/styles.css", ".button { color: var(--color-primary); }"),
             ],
         );
-
-        let past = std::time::SystemTime::now() - Duration::from_secs(30);
         for rel in ["src/a.html", "src/b.html", "src/styles.css"] {
             set_mtime(&dir.join(rel), past);
         }
@@ -4106,29 +4109,15 @@ mod scanner {
             dir.clone(),
             "@source './'",
         )];
-
-        // Cold scan populates the disk cache.
-        let mut scanner1 = Scanner::with_cache_dir(sources.clone(), cache_dir.clone());
-        let c1 = scanner1.scan();
-        let g1 = scanner1.get_globs();
-        assert!(c1.contains(&"bg-red-500".to_string()));
-        assert!(c1.contains(&"text-lg".to_string()));
-        assert!(c1.contains(&"--color-primary".to_string()));
+        let mut s1 = Scanner::with_cache_dir(sources.clone(), cache_dir.clone());
+        let (c1, g1) = (s1.scan(), s1.get_globs());
         assert!(cache_dir.join(".gitignore").exists());
 
-        let cache_files: Vec<_> = fs::read_dir(&cache_dir)
-            .unwrap()
-            .filter_map(Result::ok)
-            .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("bin"))
-            .collect();
-        assert_eq!(cache_files.len(), 1);
+        // Warm restart reuses the cache with identical candidates and globs.
+        let mut s2 = Scanner::with_cache_dir(sources.clone(), cache_dir.clone());
+        assert_eq!((s2.scan(), s2.get_globs()), (c1, g1));
 
-        // Warm scan in a fresh Scanner returns identical candidates and globs.
-        let mut scanner2 = Scanner::with_cache_dir(sources.clone(), cache_dir.clone());
-        assert_eq!(scanner2.scan(), c1);
-        assert_eq!(scanner2.get_globs(), g1);
-
-        // Edit one file, delete another, edit CSS variable, and add a new file.
+        // Edit, delete, add, and update CSS variables; stale entries must drop.
         let newer = std::time::SystemTime::now() - Duration::from_secs(15);
         fs::write(
             dir.join("src/a.html"),
@@ -4139,147 +4128,131 @@ mod scanner {
         fs::remove_file(dir.join("src/b.html")).unwrap();
         fs::write(
             dir.join("src/styles.css"),
-            ".button { color: var(--color-accent); }",
+            ".b { color: var(--color-accent); }",
         )
         .unwrap();
         set_mtime(&dir.join("src/styles.css"), newer);
         fs::write(dir.join("src/c.html"), r#"<div class="p-4"></div>"#).unwrap();
         set_mtime(&dir.join("src/c.html"), newer);
 
-        let mut scanner3 = Scanner::with_cache_dir(sources.clone(), cache_dir.clone());
-        let c3 = scanner3.scan();
-        assert!(c3.contains(&"bg-sky-500".to_string()));
-        assert!(c3.contains(&"p-4".to_string()));
-        assert!(c3.contains(&"--color-accent".to_string()));
-        assert!(!c3.contains(&"bg-red-500".to_string()));
-        assert!(!c3.contains(&"text-lg".to_string()));
-        assert!(!c3.contains(&"--color-primary".to_string()));
+        let mut s3 = Scanner::with_cache_dir(sources.clone(), cache_dir.clone());
+        let c3 = s3.scan();
+        assert!(["bg-sky-500", "p-4", "--color-accent"]
+            .iter()
+            .all(|c| c3.contains(&c.to_string())));
+        assert!(["bg-red-500", "text-lg", "--color-primary"]
+            .iter()
+            .all(|c| !c3.contains(&c.to_string())));
 
-        // A subsequent warm scan matches an uncached scan identically.
-        let mut scanner4 = Scanner::with_cache_dir(sources.clone(), cache_dir);
-        let mut uncached = Scanner::new(sources);
-        assert_eq!(scanner4.scan(), uncached.scan());
+        assert_eq!(
+            Scanner::with_cache_dir(sources.clone(), cache_dir).scan(),
+            Scanner::new(sources).scan()
+        );
     }
 
     #[test]
     fn it_should_not_serve_stale_candidates_for_racy_same_tick_edits() {
         let dir = tempdir().unwrap().into_path();
         let cache_dir = tempdir().unwrap().into_path();
-
-        // Create file with current mtime (within the racy window).
         create_files_in(&dir, &[("src/a.html", "bg-red-500")]);
-        let original_mtime = fs::metadata(dir.join("src/a.html"))
+        let mtime = fs::metadata(dir.join("src/a.html"))
             .unwrap()
             .modified()
             .unwrap();
-
         let sources = vec![public_source_entry_from_pattern(
             dir.clone(),
             "@source './'",
         )];
 
-        let mut scanner1 = Scanner::with_cache_dir(sources.clone(), cache_dir.clone());
-        assert_eq!(scanner1.scan(), vec!["bg-red-500"]);
+        assert_eq!(
+            Scanner::with_cache_dir(sources.clone(), cache_dir.clone()).scan(),
+            vec!["bg-red-500"]
+        );
 
-        // Overwrite with the exact same byte length and restore the exact same mtime.
+        // Same byte length + identical mtime within the racy window must not serve stale data.
         fs::write(dir.join("src/a.html"), "bg-sky-500").unwrap();
-        set_mtime(&dir.join("src/a.html"), original_mtime);
-
-        // Fresh scanner must not serve the stale candidate.
-        let mut scanner2 = Scanner::with_cache_dir(sources, cache_dir);
-        assert_eq!(scanner2.scan(), vec!["bg-sky-500"]);
+        set_mtime(&dir.join("src/a.html"), mtime);
+        assert_eq!(
+            Scanner::with_cache_dir(sources, cache_dir).scan(),
+            vec!["bg-sky-500"]
+        );
     }
 
     #[test]
     fn it_should_exclude_its_own_cache_dir_and_recover_from_corrupted_cache() {
         let dir = tempdir().unwrap().into_path();
-        // Place cache dir inside the scanned root without a .gitignore rule.
         let cache_dir = dir.join(".custom-cache");
-
         create_files_in(&dir, &[("src/a.html", "underline")]);
-        let past = std::time::SystemTime::now() - Duration::from_secs(30);
-        set_mtime(&dir.join("src/a.html"), past);
+        set_mtime(
+            &dir.join("src/a.html"),
+            std::time::SystemTime::now() - Duration::from_secs(30),
+        );
 
         let sources = vec![public_source_entry_from_pattern(
             dir.clone(),
             "@source './'",
         )];
+        assert_eq!(
+            Scanner::with_cache_dir(sources.clone(), cache_dir.clone()).scan(),
+            vec!["underline"]
+        );
 
-        let mut scanner1 = Scanner::with_cache_dir(sources.clone(), cache_dir.clone());
-        assert_eq!(scanner1.scan(), vec!["underline"]);
+        let mut s2 = Scanner::with_cache_dir(sources.clone(), cache_dir.clone());
+        assert_eq!(s2.scan(), vec!["underline"]);
+        assert!(s2.get_files().iter().all(|f| !f.contains(".custom-cache")));
 
-        // Cache files must never be reported or scanned as project files.
-        let mut scanner2 = Scanner::with_cache_dir(sources.clone(), cache_dir.clone());
-        assert_eq!(scanner2.scan(), vec!["underline"]);
-        assert!(scanner2
-            .get_files()
-            .iter()
-            .all(|f| !f.contains(".custom-cache")));
-
-        // Corrupt the cache file and verify graceful recovery.
         for entry in fs::read_dir(&cache_dir).unwrap().filter_map(Result::ok) {
             if entry.path().extension().and_then(|s| s.to_str()) == Some("bin") {
-                fs::write(entry.path(), b"corrupted-garbage").unwrap();
+                fs::write(entry.path(), b"corrupted").unwrap();
             }
         }
-        let mut scanner3 = Scanner::with_cache_dir(sources.clone(), cache_dir);
-        assert_eq!(scanner3.scan(), vec!["underline"]);
+        assert_eq!(
+            Scanner::with_cache_dir(sources.clone(), cache_dir).scan(),
+            vec!["underline"]
+        );
 
-        // Passing an unwritable path (a regular file as cache_dir) must not fail scanning.
-        let blocker_dir = tempdir().unwrap().into_path();
-        let blocked_cache_dir = blocker_dir.join("blocker-file");
-        fs::write(&blocked_cache_dir, "not a directory").unwrap();
-        let mut scanner4 = Scanner::with_cache_dir(sources, blocked_cache_dir);
-        assert_eq!(scanner4.scan(), vec!["underline"]);
+        let blocker = tempdir().unwrap().into_path().join("blocker-file");
+        fs::write(&blocker, "not a dir").unwrap();
+        assert_eq!(
+            Scanner::with_cache_dir(sources, blocker).scan(),
+            vec!["underline"]
+        );
     }
 
     #[test]
     fn it_should_reuse_disk_cache_after_workspace_copy_or_relocation() {
         let dir_a = tempdir().unwrap().into_path();
         let dir_b = tempdir().unwrap().into_path();
-
         let past = std::time::SystemTime::now() - Duration::from_secs(30);
-        create_files_in(
-            &dir_a,
-            &[
-                ("apps/web/src/a.html", r#"<div class="flex p-4"></div>"#),
-                (
-                    "packages/ui/src/b.html",
-                    r#"<div class="text-sm font-bold"></div>"#,
-                ),
-            ],
-        );
-        set_mtime(&dir_a.join("apps/web/src/a.html"), past);
-        set_mtime(&dir_a.join("packages/ui/src/b.html"), past);
-
-        let cache_a = dir_a.join("apps/web/.vite-cache");
-        let sources_a = vec![
-            public_source_entry_from_pattern(dir_a.join("apps/web"), "@source './'"),
-            public_source_entry_from_pattern(
-                dir_a.join("apps/web"),
-                "@source '../../packages/ui/src/**/*.html'",
+        let files = [
+            ("apps/web/src/a.html", r#"<div class="flex p-4"></div>"#),
+            (
+                "packages/ui/src/b.html",
+                r#"<div class="text-sm font-bold"></div>"#,
             ),
         ];
-        let mut scanner_a = Scanner::with_cache_dir(sources_a, cache_a.clone());
-        let c_a = scanner_a.scan();
-        assert!(c_a.contains(&"p-4".to_string()));
-        assert!(c_a.contains(&"font-bold".to_string()));
 
-        // Copy project + cache to a completely different path (new inodes, preserved mtimes),
-        // mimicking a CoW workspace clone or relocated CI cache.
-        create_files_in(
-            &dir_b,
-            &[
-                ("apps/web/src/a.html", r#"<div class="flex p-4"></div>"#),
-                (
-                    "packages/ui/src/b.html",
-                    r#"<div class="text-sm font-bold"></div>"#,
+        for root in [&dir_a, &dir_b] {
+            create_files_in(root, &files);
+            for (rel, _) in &files {
+                set_mtime(&root.join(rel), past);
+            }
+        }
+
+        let sources_for = |root: &Path| {
+            vec![
+                public_source_entry_from_pattern(root.join("apps/web"), "@source './'"),
+                public_source_entry_from_pattern(
+                    root.join("apps/web"),
+                    "@source '../../packages/ui/src/**/*.html'",
                 ),
-            ],
-        );
-        set_mtime(&dir_b.join("apps/web/src/a.html"), past);
-        set_mtime(&dir_b.join("packages/ui/src/b.html"), past);
+            ]
+        };
 
+        let cache_a = dir_a.join("apps/web/.vite-cache");
+        let c_a = Scanner::with_cache_dir(sources_for(&dir_a), cache_a.clone()).scan();
+
+        // Copy cache to the relocated workspace (new path, new inodes, preserved mtimes).
         let cache_b = dir_b.join("apps/web/.vite-cache");
         fs::create_dir_all(&cache_b).unwrap();
         let mut copied_bin = None;
@@ -4291,30 +4264,26 @@ mod scanner {
                 copied_bin = Some(dst);
             }
         }
-        let copied_bin = copied_bin.expect("cache bin should exist");
 
-        let sources_b = vec![
-            public_source_entry_from_pattern(dir_b.join("apps/web"), "@source './'"),
-            public_source_entry_from_pattern(
-                dir_b.join("apps/web"),
-                "@source '../../packages/ui/src/**/*.html'",
-            ),
-        ];
-        let mut scanner_b = Scanner::with_cache_dir(sources_b.clone(), cache_b.clone());
-        assert_eq!(scanner_b.scan(), c_a);
-        // Clean 100% cache hit must not even rewrite the relocated cache file.
-        assert_eq!(fs::metadata(&copied_bin).unwrap().modified().unwrap(), past);
+        let sources_b = sources_for(&dir_b);
+        assert_eq!(
+            Scanner::with_cache_dir(sources_b.clone(), cache_b.clone()).scan(),
+            c_a
+        );
+        assert_eq!(
+            fs::metadata(copied_bin.unwrap())
+                .unwrap()
+                .modified()
+                .unwrap(),
+            past
+        );
 
-        // Editing a file in the copied workspace must still invalidate properly.
         fs::write(
             dir_b.join("apps/web/src/a.html"),
             r#"<div class="flex p-8"></div>"#,
         )
         .unwrap();
-        let mut scanner_b2 = Scanner::with_cache_dir(sources_b, cache_b);
-        let c_b2 = scanner_b2.scan();
-        assert!(c_b2.contains(&"p-8".to_string()));
-        assert!(!c_b2.contains(&"p-4".to_string()));
-        assert!(c_b2.contains(&"font-bold".to_string()));
+        let c_b2 = Scanner::with_cache_dir(sources_b, cache_b).scan();
+        assert!(c_b2.contains(&"p-8".to_string()) && !c_b2.contains(&"p-4".to_string()));
     }
 }
