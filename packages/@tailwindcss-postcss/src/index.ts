@@ -20,6 +20,7 @@ import fixRelativePathsPlugin from './postcss-fix-relative-paths'
 const DEBUG = env.DEBUG
 
 interface CacheEntry {
+  pendingBuild?: Promise<void>
   mtimes: Map<string, number>
   inputCss: string
   compiler: null | ReturnType<typeof compileAst>
@@ -123,6 +124,14 @@ function tailwindcss(opts: PluginOptions = {}): AcceptedPlugin {
 
           let context = getContextFromCache(postcss, inputFile, opts)
           let inputBasePath = inputFile ? path.dirname(path.resolve(inputFile)) : base
+
+          // Builds of the same stylesheet share a mutable scanner and compiler.
+          // Wait for the previous build to finish reading its scan results before
+          // reusing or replacing them. Other stylesheets can still scan in parallel.
+          let previousBuild = context.pendingBuild
+          let finishBuild!: () => void
+          context.pendingBuild = new Promise<void>((resolve) => (finishBuild = resolve))
+          if (previousBuild) await previousBuild
 
           // Whether this is the first build or not, if it is, then we can
           // optimize the build by not creating the compiler until we need it.
@@ -288,7 +297,8 @@ function tailwindcss(opts: PluginOptions = {}): AcceptedPlugin {
             }
 
             DEBUG && I.start('Scan for candidates')
-            let candidates = compiler.features & Features.Utilities ? context.scanner.scan() : []
+            let candidates =
+              compiler.features & Features.Utilities ? await context.scanner.scanAsync() : []
             DEBUG && I.end('Scan for candidates')
 
             if (compiler.features & Features.Utilities) {
@@ -473,6 +483,8 @@ function tailwindcss(opts: PluginOptions = {}): AcceptedPlugin {
                 : context.cachedPostCssAst.clone().nodes,
             )
             root.raws.indent = '  '
+          } finally {
+            finishBuild()
           }
         },
       },

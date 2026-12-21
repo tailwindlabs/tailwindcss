@@ -424,6 +424,28 @@ describe('concurrent builds', () => {
   })
   afterEach(() => rm(dir, { recursive: true, force: true }))
 
+  test('concurrent scans of the same stylesheet report dependencies for each build', async () => {
+    let processor = postcss([tailwindcss({ base: dir })])
+    let from = path.join(dir, 'index.css')
+    let input = await readFile(from, 'utf8')
+
+    let results = await Promise.all([
+      processor.process(input, { from }),
+      processor.process(input, { from }),
+    ])
+
+    for (let result of results) {
+      expect(result.css).toContain('.underline')
+      expect(result.warnings()).toHaveLength(0)
+      expect(result.messages).toContainEqual(
+        expect.objectContaining({
+          type: 'dependency',
+          file: expect.stringMatching(/index\.html$/),
+        }),
+      )
+    }
+  })
+
   test('does experience a race-condition when calling the plugin two times for the same change', async () => {
     using spy = vi.spyOn(process, 'cwd')
     spy.mockReturnValue(dir)

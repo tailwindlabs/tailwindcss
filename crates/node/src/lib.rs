@@ -1,3 +1,4 @@
+use napi::{bindgen_prelude::AsyncTask, Env, Task};
 use utf16::IndexConverter;
 
 #[macro_use]
@@ -106,6 +107,24 @@ pub struct Scanner {
   scanner: tailwindcss_oxide::Scanner,
 }
 
+// napi-rs keeps the JS receiver alive and its mutable borrow active until the
+// task completes. This lets the worker update the same incremental scan state.
+pub struct ScanTask<'a>(&'a mut tailwindcss_oxide::Scanner);
+
+#[napi]
+impl Task for ScanTask<'_> {
+  type Output = Vec<String>;
+  type JsValue = Vec<String>;
+
+  fn compute(&mut self) -> napi::Result<Self::Output> {
+    Ok(self.0.scan())
+  }
+
+  fn resolve(&mut self, _env: Env, candidates: Self::Output) -> napi::Result<Self::JsValue> {
+    Ok(candidates)
+  }
+}
+
 #[derive(Debug, Clone)]
 #[napi(object)]
 pub struct CandidateWithPosition {
@@ -131,6 +150,14 @@ impl Scanner {
   #[napi]
   pub fn scan(&mut self) -> Vec<String> {
     self.scanner.scan()
+  }
+
+  /// Run scan() off the JavaScript thread and return the same sorted candidates.
+  /// Until the promise settles, other calls and property reads on this scanner
+  /// throw synchronously, including a second call to scanAsync().
+  #[napi]
+  pub fn scan_async(&mut self) -> AsyncTask<ScanTask<'_>> {
+    AsyncTask::new(ScanTask(&mut self.scanner))
   }
 
   #[napi]
