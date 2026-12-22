@@ -1947,6 +1947,83 @@ describe('border compatibility', () => {
 })
 
 test(
+  `upgrades \`dropShadow\` theme values with multiple shadows to \`@theme inline\``,
+  {
+    fs: {
+      'package.json': json`
+        {
+          "dependencies": {
+            "tailwindcss": "^3",
+            "@tailwindcss/upgrade": "workspace:^"
+          }
+        }
+      `,
+      'tailwind.config.ts': ts`
+        import { type Config } from 'tailwindcss'
+
+        module.exports = {
+          content: ['./src/**/*.html'],
+          theme: {
+            extend: {
+              dropShadow: {
+                '3xl': '0 35px 35px rgba(0, 0, 0, 0.25)',
+                '4xl': ['0 35px 35px rgba(0, 0, 0, 0.25)', '0 45px 65px rgba(0, 0, 0, 0.15)'],
+              },
+            },
+          },
+          plugins: [],
+        } satisfies Config
+      `,
+      'src/index.html': html`
+        <div class="drop-shadow-3xl drop-shadow-4xl"></div>
+      `,
+      'src/input.css': css`
+        @tailwind base;
+        @tailwind components;
+        @tailwind utilities;
+      `,
+    },
+  },
+  async ({ exec, fs, expect }) => {
+    await exec('pnpm exec upgrade')
+
+    expect(await fs.dumpFiles('src/**/*.css')).toMatchInlineSnapshot(`
+      "
+      --- src/input.css ---
+      @import 'tailwindcss';
+
+      @theme {
+        --drop-shadow-3xl: 0 35px 35px rgba(0, 0, 0, 0.25);
+      }
+
+      @theme inline {
+        --drop-shadow-4xl:
+          0 35px 35px rgba(0, 0, 0, 0.25), 0 45px 65px rgba(0, 0, 0, 0.15);
+      }
+
+      /*
+        The default border color has changed to \`currentcolor\` in Tailwind CSS v4,
+        so we've added these compatibility styles to make sure everything still
+        looks the same as it did with Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit border
+        color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        *,
+        ::after,
+        ::before,
+        ::backdrop,
+        ::file-selector-button {
+          border-color: var(--color-gray-200, currentcolor);
+        }
+      }
+      "
+    `)
+  },
+)
+
+test(
   `future and experimental keys are supported`,
   {
     fs: {
