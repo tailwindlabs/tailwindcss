@@ -18,6 +18,7 @@ import { DefaultMap } from './utils/default-map'
 import { dimensions } from './utils/dimensions'
 import { unescape } from './utils/escape'
 import {
+  DATA_TYPES,
   inferDataType,
   isLength,
   isPositiveInteger,
@@ -98,6 +99,7 @@ export type Utility = {
   kind: 'static' | 'functional'
   compileFn: CompileFn<any>
   options?: UtilityOptions
+  possibleProperties?: () => Set<string> | 'unknown'
 }
 
 export class Utilities {
@@ -116,9 +118,25 @@ export class Utilities {
     this.maxNameLength = Math.max(this.maxNameLength, name.length)
   }
 
-  functional(name: string, compileFn: CompileFn<'functional'>, options?: UtilityOptions) {
-    this.utilities.get(name).push({ kind: 'functional', compileFn, options })
+  functional(
+    name: string,
+    compileFn: CompileFn<'functional'>,
+    options?: UtilityOptions,
+    possibleProperties?: Utility['possibleProperties'],
+  ) {
+    this.utilities.get(name).push({ kind: 'functional', compileFn, options, possibleProperties })
     this.maxNameLength = Math.max(this.maxNameLength, name.length)
+  }
+
+  inferPossibleProperties(theme: Theme) {
+    for (let [name, utilities] of this.utilities.entries()) {
+      for (let utility of utilities) {
+        if (utility.kind !== 'functional') continue
+
+        utility.possibleProperties ??= () =>
+          inferPossibleProperties(utility, this.getCompletions(name.replace(/^-/, '')), theme)
+      }
+    }
   }
 
   has(name: string, kind: 'static' | 'functional') {
@@ -162,6 +180,74 @@ export class Utilities {
 
     return keys
   }
+}
+
+const ARBITRARY_VALUE_TYPES = [null, ...DATA_TYPES, 'size']
+
+type FunctionalCandidate = Extract<Candidate, { kind: 'functional' }>
+
+// Core utilities only look at the type of an arbitrary value, never at the value
+// itself. This means that we know all the properties they can set once we tried
+// each type and each known value.
+function inferPossibleProperties(
+  utility: Utility,
+  completions: SuggestionGroup[],
+  theme: Theme,
+): Set<string> | 'unknown' {
+  let nodes: AstNode[] = []
+
+  function compile(
+    value: FunctionalCandidate['value'],
+    modifier: FunctionalCandidate['modifier'] = null,
+  ) {
+    let compiled = utility.compileFn({
+      kind: 'functional',
+      root: '',
+      value,
+      modifier,
+      variants: [],
+      important: false,
+      raw: '',
+    })
+    if (compiled) nodes.push(...compiled)
+  }
+
+  compile(null)
+
+  for (let dataType of ARBITRARY_VALUE_TYPES) {
+    let value = { kind: 'arbitrary', dataType, value: 'var(--value)' } as const
+    compile(value)
+    compile(value, { kind: 'arbitrary', value: 'var(--modifier)' })
+  }
+
+  for (let value of ['0', '1', '1.5', '50%']) compile({ kind: 'named', value, fraction: null })
+  compile({ kind: 'named', value: '1', fraction: '1/2' })
+
+  for (let value of new Set(completions.flatMap((group) => group.values))) {
+    if (value === null) continue
+
+    let behavesLikeTriedNumber = /^[0-9]/.test(value)
+    let behavesLikeArbitraryColor = theme.get([`--color-${value}`]) !== null
+    if (behavesLikeTriedNumber || behavesLikeArbitraryColor) continue
+
+    compile({ kind: 'named', value, fraction: null })
+  }
+
+  return nodes.length > 0 ? propertiesIn(nodes) : 'unknown'
+}
+
+export function propertiesIn(nodes: AstNode[]): Set<string> | 'unknown' {
+  let properties = new Set<string>()
+  let containsApply = false
+  walk(nodes, (node) => {
+    if (node.kind === 'declaration') {
+      properties.add(node.property)
+    } else if (node.kind === 'at-rule' && node.name === '@apply') {
+      containsApply = true
+      return WalkAction.Stop
+    }
+  })
+  return containsApply ? 'unknown' : properties
 }
 
 function property(ident: string, initialValue?: string, syntax?: string) {
@@ -477,10 +563,20 @@ export function createUtilities(theme: Theme) {
       }
     }
 
-    if (desc.supportsNegative) {
-      utilities.functional(`-${classRoot}`, handleFunctionalUtility({ negative: true }))
+    let possibleProperties = () => {
+      let dataTypes = desc.handle.length > 1 ? ARBITRARY_VALUE_TYPES : [null]
+      return propertiesIn([
+        ...dataTypes.flatMap((dataType) => desc.handle('var(--value)', dataType) ?? []),
+        ...Object.values(desc.staticValues ?? {}).flat(),
+      ])
     }
-    utilities.functional(classRoot, handleFunctionalUtility({ negative: false }))
+
+    if (desc.supportsNegative) {
+      let handle = handleFunctionalUtility({ negative: true })
+      utilities.functional(`-${classRoot}`, handle, undefined, possibleProperties)
+    }
+    let handle = handleFunctionalUtility({ negative: false })
+    utilities.functional(classRoot, handle, undefined, possibleProperties)
 
     suggest(classRoot, () => [
       {
@@ -6100,6 +6196,8 @@ export function createUtilities(theme: Theme) {
     },
   ])
 
+  utilities.inferPossibleProperties(theme)
+
   return utilities
 }
 
@@ -6304,7 +6402,7 @@ export function createCssUtility(node: AtRule) {
         child.value = ValueParser.toCss(declarationValueAst)
       })
 
-      designSystem.utilities.functional(name.slice(0, -2), (candidate) => {
+      let compileFn: CompileFn<'functional'> = (candidate) => {
         let atRule = cloneAstNode(node)
 
         let value = candidate.value
@@ -6423,7 +6521,11 @@ export function createCssUtility(node: AtRule) {
         }
 
         return atRule.nodes
-      })
+      }
+
+      designSystem.utilities.functional(name.slice(0, -2), compileFn, undefined, () =>
+        propertiesIn(node.nodes),
+      )
 
       designSystem.utilities.suggest(name.slice(0, -2), () => {
         let values: string[] = []

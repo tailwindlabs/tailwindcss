@@ -171,4 +171,6 @@ export function registerLegacyUtilities(designSystem: DesignSystem) {
     designSystem.utilities.functional(`-${name}`, handleInset({ negative: true }))
     designSystem.utilities.functional(name, handleInset({ negative: false }))
   }
+
+  designSystem.utilities.inferPossibleProperties(designSystem.theme)
 }

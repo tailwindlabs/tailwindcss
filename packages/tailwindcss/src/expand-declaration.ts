@@ -92,6 +92,24 @@ let LOGICAL_EXPANSION_MAP: Record<string, string[]> = {
   'border-inline-width': ['border-left-width', 'border-right-width'],
 }
 
+let POSSIBLE_EXPANSIONS = new Map<string, string[]>()
+for (let map of [VARIADIC_EXPANSION_MAP, VARIADIC_LOGICAL_EXPANSION_MAP]) {
+  for (let [property, expansionsByValueCount] of Object.entries(map)) {
+    let pairs = Object.values(expansionsByValueCount).flat()
+    POSSIBLE_EXPANSIONS.set(
+      property,
+      pairs.map(([expanded]) => expanded),
+    )
+  }
+}
+for (let [property, expanded] of Object.entries(LOGICAL_EXPANSION_MAP)) {
+  POSSIBLE_EXPANSIONS.set(property, possibleExpansions(property).concat(expanded))
+}
+
+export function possibleExpansions(property: string): string[] {
+  return POSSIBLE_EXPANSIONS.get(property) ?? []
+}
+
 export function expandDeclaration(
   node: Extract<AstNode, { kind: 'declaration' }>,
   options: SignatureFeatures,
