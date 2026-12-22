@@ -1,5 +1,5 @@
 import { substituteAtApply } from './apply'
-import { atRule, cloneAstNode, styleRule, toCss, type AstNode } from './ast'
+import { atRule, decl, styleRule, toCss, type AstNode, type Declaration } from './ast'
 import * as AttributeSelectorParser from './attribute-selector-parser'
 import {
   cloneCandidate,
@@ -13,13 +13,17 @@ import {
 } from './candidate'
 import { canonicalizeCalcExpressionsAst } from './canonicalize-calc-expressions'
 import { keyPathToCssProperty } from './compat/apply-config-to-theme'
+import { compileBaseUtility } from './compile'
 import { constantFoldDeclaration, constantFoldDeclarationAst } from './constant-fold-declaration'
+import { substituteFunctions, THEME_FUNCTION_INVOCATION } from './css-functions'
 import type { DesignSystem as BaseDesignSystem } from './design-system'
 import { CompileAstFlags } from './design-system'
 import { expandDeclaration } from './expand-declaration'
 import * as SelectorParser from './selector-parser'
 import { ThemeOptions } from './theme'
 import type { Writable } from './types'
+import { propertiesIn } from './utilities'
+import { UtilityIndex, withExpansions, type UtilityGroup } from './utility-index'
 import { DefaultMap } from './utils/default-map'
 import { dimensions } from './utils/dimensions'
 import { isPositiveInteger, isValidSpacingMultiplier } from './utils/infer-data-type'
@@ -97,18 +101,20 @@ interface DesignSystem extends BaseDesignSystem {
     [CONVERTER_KEY]: (input: string, options?: Convert) => [string, CandidateModifier | null]
     [SPACING_KEY]: DefaultMap<string, number | null> | null
     [UTILITY_SIGNATURE_KEY]: DefaultMap<SignatureOptions, DefaultMap<string, string | symbol>>
+    [SIGNATURE_DECLARATIONS_KEY]: DefaultMap<
+      SignatureOptions,
+      DefaultMap<string, SignatureDeclarations | null>
+    >
+    [UTILITY_OUTLINE_KEY]: DefaultMap<SignatureOptions, DefaultMap<string, UtilityOutline>>
+    [DECLARATION_VALUE_KEY]: DefaultMap<
+      SignatureOptions,
+      DefaultMap<string, { value: string; themeVariables: string[] }>
+    >
     [UTILITY_THEME_VARIABLES_KEY]: DefaultMap<SignatureOptions, DefaultMap<string, string[] | null>>
-    [STATIC_UTILITIES_KEY]: DefaultMap<
+    [UTILITY_INDEX_KEY]: UtilityIndex
+    [CLASS_LIST_ENTRIES_KEY]: DefaultMap<
       SignatureOptions,
-      DefaultMap<string, DefaultMap<string, Set<string>>>
-    >
-    [UTILITY_PROPERTIES_KEY]: DefaultMap<
-      SignatureOptions,
-      DefaultMap<string, DefaultMap<string, Set<string>>>
-    >
-    [DYNAMIC_UTILITIES_KEY]: DefaultMap<
-      SignatureOptions,
-      DefaultMap<string, DefaultMap<string, DefaultMap<string, Set<string>>>>
+      DefaultMap<UtilityGroup, ClassListEntries>
     >
     [PRE_COMPUTED_UTILITIES_KEY]: DefaultMap<SignatureOptions, DefaultMap<string, string[]>>
     [VARIANT_SIGNATURE_KEY]: DefaultMap<RemValue, DefaultMap<string, string | symbol>>
@@ -129,12 +135,15 @@ export function prepareDesignSystemStorage(
   designSystem.storage[CANONICALIZE_UTILITY_KEY] ??= createCanonicalizeUtilityCache()
   designSystem.storage[CONVERTER_KEY] ??= createConverterCache(designSystem)
   designSystem.storage[SPACING_KEY] ??= createSpacingCache(designSystem, options)
+  designSystem.storage[DECLARATION_VALUE_KEY] ??= createDeclarationValueCache(designSystem)
+  designSystem.storage[UTILITY_OUTLINE_KEY] ??= createUtilityOutlineCache(designSystem)
   designSystem.storage[UTILITY_SIGNATURE_KEY] ??= createUtilitySignatureCache(designSystem)
+  designSystem.storage[SIGNATURE_DECLARATIONS_KEY] ??=
+    createSignatureDeclarationsCache(designSystem)
   designSystem.storage[UTILITY_THEME_VARIABLES_KEY] ??=
     createUtilityThemeVariablesCache(designSystem)
-  designSystem.storage[STATIC_UTILITIES_KEY] ??= createStaticUtilitiesCache()
-  designSystem.storage[UTILITY_PROPERTIES_KEY] ??= createUtilityPropertiesCache(designSystem)
-  designSystem.storage[DYNAMIC_UTILITIES_KEY] ??= createDynamicUtilitiesCache(designSystem)
+  designSystem.storage[UTILITY_INDEX_KEY] ??= new UtilityIndex(designSystem)
+  designSystem.storage[CLASS_LIST_ENTRIES_KEY] ??= createClassListEntriesCache(designSystem)
   designSystem.storage[PRE_COMPUTED_UTILITIES_KEY] ??= createPreComputedUtilitiesCache(designSystem)
   designSystem.storage[VARIANT_SIGNATURE_KEY] ??= createVariantSignatureCache(designSystem)
   designSystem.storage[PRE_COMPUTED_VARIANTS_KEY] ??= createPreComputedVariantsCache(designSystem)
@@ -156,6 +165,8 @@ const COMPARE_CANDIDATES_KEY = Symbol()
 function createSignatureComparison(designSystem: DesignSystem) {
   return new DefaultMap((options: SignatureOptions) => {
     let signatures = designSystem.storage[UTILITY_SIGNATURE_KEY].get(options)
+    let signatureDeclarations = designSystem.storage[SIGNATURE_DECLARATIONS_KEY].get(options)
+    let outlines = designSystem.storage[UTILITY_OUTLINE_KEY].get(options)
 
     return function hasSameSignature(a: Candidate | string, b: Candidate | string): boolean {
       let aCandidateString = typeof a === 'string' ? a : designSystem.printCandidate(a)
@@ -163,6 +174,11 @@ function createSignatureComparison(designSystem: DesignSystem) {
       if (typeof aSignature !== 'string') return false
 
       let bCandidateString = typeof b === 'string' ? b : designSystem.printCandidate(b)
+
+      // Computing a signature is slow, comparing the outline is not
+      let declarations = signatureDeclarations.get(aCandidateString)
+      if (!declarations || !couldMatch(outlines.get(bCandidateString), declarations)) return false
+
       let bSignature = signatures.get(bCandidateString)
       if (typeof bSignature !== 'string') return false
 
@@ -275,20 +291,97 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
 
   return Array.from(result)
 
+  function findPossibleReplacements(
+    candidates: string[],
+    candidateProperties: Set<string>[],
+    extraUtilities: Set<string>,
+  ) {
+    let index = designSystem.storage[UTILITY_INDEX_KEY]
+    let classListEntries = designSystem.storage[CLASS_LIST_ENTRIES_KEY].get(
+      options.signatureOptions,
+    )
+    let signatureDeclarations = designSystem.storage[SIGNATURE_DECLARATIONS_KEY].get(
+      options.signatureOptions,
+    )
+
+    let result = candidates.map(() => new Set<PossibleReplacement>())
+
+    // A replacement can only ever have the same signature as a combination of
+    // candidates if every property it sets is also set by one of the
+    // candidates in that combination.
+    //
+    // Dropping the other replacements up front is important for performance:
+    // some utilities set a lot of properties (e.g.: `sr-only`, or a project
+    // `@utility` used as a component class). Without this step they link
+    // almost every candidate to every other candidate, and since we try every
+    // combination of linked candidates, the work doubles with every candidate
+    // in such a group.
+    //
+    // E.g.: `relative` and `mt-1` are both covered by `sr-only` (it sets
+    // `position` and `margin-top`), but `sr-only` also sets properties like
+    // `clip-path` that none of the candidates set, so it can never be a valid
+    // replacement and should not link them.
+    function addIfPossible(replacement: PossibleReplacement) {
+      let covered = new Set<string>()
+      let replaceable: number[] = []
+      for (let [idx, properties] of candidateProperties.entries()) {
+        if (properties.size === 0 || !isSubset(properties, replacement.properties)) continue
+        replaceable.push(idx)
+        for (let property of properties) covered.add(property)
+      }
+
+      if (replaceable.length < 2 || !isSubset(replacement.properties, covered)) return
+      for (let idx of replaceable) result[idx].add(replacement)
+    }
+
+    let groups = index.groupsThatCanReplaceMultiple(candidateProperties.filter((x) => x.size > 0))
+    if (groups.length === 0 && extraUtilities.size === candidates.length) return result
+
+    for (let group of groups) {
+      for (let properties of classListEntries.get(group).propertySets) {
+        addIfPossible({ utility: null, properties })
+      }
+    }
+
+    // E.g.: `m-[3px]` could replace `mt-[3px]`
+    let roots = groups.filter((group) => group.kind === 'functional').map((group) => group.root)
+    for (let [idx, candidate] of candidates.entries()) {
+      if (candidateProperties[idx].size === 0) continue
+      let suffix = suffixAfterRoot(designSystem, candidate)
+      if (suffix === null) continue
+      for (let root of [...roots, ...index.rootsOfLongerNames(suffix.slice(1))]) {
+        extraUtilities.add(`${prefix}${root}${suffix}`)
+      }
+    }
+
+    for (let utility of extraUtilities) {
+      let declarations = signatureDeclarations.get(utility)
+      if (declarations === null) continue
+      addIfPossible({ utility, properties: new Set(declarations.keys()) })
+    }
+
+    return result
+  }
+
   function collapseGroup(candidates: string[]) {
     let signatureOptions = options.signatureOptions
-    let computeUtilitiesPropertiesLookup =
-      designSystem.storage[UTILITY_PROPERTIES_KEY].get(signatureOptions)
-    let staticUtilities = designSystem.storage[STATIC_UTILITIES_KEY].get(signatureOptions)
     let themeVariables = designSystem.storage[UTILITY_THEME_VARIABLES_KEY].get(signatureOptions)
-    let dynamicUtilities = designSystem.storage[DYNAMIC_UTILITIES_KEY].get(signatureOptions)
+    let utilities = designSystem.storage[PRE_COMPUTED_UTILITIES_KEY].get(signatureOptions)
+    let index = designSystem.storage[UTILITY_INDEX_KEY]
+    let hasSameSignature = designSystem.storage[COMPARE_CANDIDATES_KEY].get(signatureOptions)
+    let signatures = designSystem.storage[UTILITY_SIGNATURE_KEY].get(signatureOptions)
+    let signatureDeclarations =
+      designSystem.storage[SIGNATURE_DECLARATIONS_KEY].get(signatureOptions)
+
+    let utilitiesMissingFromClassList = new Set(candidates)
+    let addUtility = (utility: string) => utilitiesMissingFromClassList.add(`${prefix}${utility}`)
 
     // For each candidate, compute the used properties and values. E.g.: `mt-1` → `margin-top` → `0.25rem`
     //
     // NOTE: Currently assuming we are dealing with static utilities only. This
     // will change the moment we have `@utility` for most built-ins.
-    let candidatePropertiesValues = candidates.map((candidate) =>
-      computeUtilitiesPropertiesLookup.get(candidate),
+    let candidatePropertiesValues = candidates.map(
+      (candidate): SignatureDeclarations => signatureDeclarations.get(candidate) ?? new Map(),
     )
 
     // Hard-coded optimization: if any candidate sets `line-height` and another
@@ -306,7 +399,7 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
         for (let pairs of candidatePropertiesValues) {
           if (!pairs.has('line-height')) continue
 
-          for (let lineHeight of pairs.get('line-height')) {
+          for (let lineHeight of pairs.get('line-height')!) {
             if (seenLineHeights.has(lineHeight)) continue
             seenLineHeights.add(lineHeight)
 
@@ -316,13 +409,13 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
                 interestingLineHeights.add(bareValue)
 
                 for (let name of fontSizeNames) {
-                  computeUtilitiesPropertiesLookup.get(`text-${name}/${bareValue}`)
+                  addUtility(`text-${name}/${bareValue}`)
                 }
               } else {
                 interestingLineHeights.add(lineHeight)
 
                 for (let name of fontSizeNames) {
-                  computeUtilitiesPropertiesLookup.get(`text-${name}/[${lineHeight}]`)
+                  addUtility(`text-${name}/[${lineHeight}]`)
                 }
               }
             }
@@ -333,15 +426,15 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
         for (let pairs of candidatePropertiesValues) {
           if (!pairs.has('font-size')) continue
 
-          for (let fontSize of pairs.get('font-size')) {
+          for (let fontSize of pairs.get('font-size')!) {
             if (seenFontSizes.has(fontSize)) continue
             seenFontSizes.add(fontSize)
 
             for (let lineHeight of interestingLineHeights) {
               if (isValidSpacingMultiplier(lineHeight)) {
-                computeUtilitiesPropertiesLookup.get(`text-[${fontSize}]/${lineHeight}`)
+                addUtility(`text-[${fontSize}]/${lineHeight}`)
               } else {
-                computeUtilitiesPropertiesLookup.get(`text-[${fontSize}]/[${lineHeight}]`)
+                addUtility(`text-[${fontSize}]/[${lineHeight}]`)
               }
             }
           }
@@ -349,96 +442,11 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
       }
     }
 
-    // For each property, lookup other utilities that also set this property and
-    // this exact value. If multiple properties are used, use the intersection of
-    // each property.
-    //
-    // E.g.: `margin-top` → `mt-1`, `my-1`, `m-1`
-    let otherUtilities = candidatePropertiesValues.map((propertyValues, idx) => {
-      let result: Set<string> | null = null
-      for (let property of propertyValues.keys()) {
-        let otherUtilities = new Set<string>()
-        for (let group of staticUtilities.get(property).values()) {
-          for (let candidate of group) {
-            otherUtilities.add(candidate)
-          }
-        }
-
-        for (let value of propertyValues.get(property)) {
-          for (let candidate of dynamicUtilities.get(candidates[idx]).get(property).get(value)) {
-            otherUtilities.add(candidate)
-          }
-        }
-
-        if (result === null) result = otherUtilities
-        else result = intersection(result, otherUtilities)
-
-        // The moment no other utilities match, we can stop searching because
-        // all intersections with an empty set will remain empty.
-        if (result!.size === 0) return result!
-      }
-      return result ?? new Set<string>()
-    })
-
-    // A replacement can only ever have the same signature as a combination of
-    // candidates if every property it sets is also set by one of the
-    // candidates in that combination. Each candidate in such a combination
-    // also lists that replacement in its `otherUtilities`, so a replacement
-    // whose properties are not covered by all the candidates that list it can
-    // never be used.
-    //
-    // Dropping those replacements up front is important for performance: some
-    // utilities set a lot of properties (e.g.: `sr-only`, or a project
-    // `@utility` used as a component class). Without this step they link
-    // almost every candidate to every other candidate, and since we try every
-    // combination of linked candidates, the work doubles with every candidate
-    // in such a group.
-    //
-    // E.g.: `relative` and `mt-1` are both covered by `sr-only` (it sets
-    // `position` and `margin-top`), but `sr-only` also sets properties like
-    // `clip-path` that none of the candidates set, so it can never be a valid
-    // replacement and should not link them.
-    //
-    // A replacement that is listed by a single candidate can't link candidates
-    // or replace a combination either, so we can drop those without computing
-    // their coverage. This keeps the common case of unrelated candidates fast.
-    let seen = new Set<string>()
-    let shared = new Set<string>()
-    for (let replacements of otherUtilities) {
-      for (let replacement of replacements) {
-        if (seen.has(replacement)) shared.add(replacement)
-        else seen.add(replacement)
-      }
-    }
-
-    let coveredProperties = new DefaultMap((_replacement: string) => new Set<string>())
-    for (let [idx, replacements] of otherUtilities.entries()) {
-      for (let replacement of replacements) {
-        if (!shared.has(replacement)) continue
-        let covered = coveredProperties.get(replacement)
-        for (let property of candidatePropertiesValues[idx].keys()) {
-          covered.add(property)
-        }
-      }
-    }
-
-    let isPossibleReplacement = new DefaultMap((replacement: string) => {
-      let covered = coveredProperties.get(replacement)
-      for (let property of computeUtilitiesPropertiesLookup.get(replacement).keys()) {
-        if (!covered.has(property)) return false
-      }
-      return true
-    })
-
-    otherUtilities = otherUtilities.map((replacements) => {
-      let result = new Set<string>()
-      for (let replacement of replacements) {
-        if (shared.has(replacement) && isPossibleReplacement.get(replacement)) {
-          result.add(replacement)
-        }
-      }
-      return result
-    })
+    let otherUtilities = findPossibleReplacements(
+      candidates,
+      candidatePropertiesValues.map((propertyValues) => new Set(propertyValues.keys())),
+      utilitiesMissingFromClassList,
+    )
 
     // Link each candidate that could be linked via another utility
     // (intersection). This way we can reduce the amount of required combinations.
@@ -454,8 +462,8 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
       for (let j = i + 1; j < otherUtilities.length; j++) {
         let other = otherUtilities[j]
 
-        for (let property of current) {
-          if (other.has(property)) {
+        for (let replacement of current) {
+          if (other.has(replacement)) {
             linked.get(i).add(j)
             linked.get(j).add(i)
 
@@ -486,6 +494,7 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
     let orderable: string[] = []
     for (let idx of linked.keys()) {
       try {
+        compileWithoutThemeInline(designSystem, candidates[idx])
         designSystem.getClassOrder([candidates[idx]])
         orderable.push(candidates[idx])
       } catch {}
@@ -516,35 +525,36 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
           .map((idx) => candidates[idx])
           .sort((a, z) => a.localeCompare(z)) // Sort to increase cache hits
           .join(' ')
-        let collapsedSignature =
-          designSystem.storage[UTILITY_SIGNATURE_KEY].get(signatureOptions).get(collapsed)
 
         // Try the candidates in the combo first, the one that wins in the CSS
         // first. Another utility can have the same signature only because its
         // theme value matches by default, e.g. when one of the variables is
         // overridden in `.dark`.
-        let replacements = new Set(
-          combo
-            .map((idx) => candidates[idx])
-            .sort((a, z) => compareOrder(classOrder.get(z) ?? null, classOrder.get(a) ?? null)),
+        let sortedCombo = combo
+          .map((idx) => candidates[idx])
+          .sort((a, z) => compareOrder(classOrder.get(z) ?? null, classOrder.get(a) ?? null))
+
+        let otherReplacements = new Set(
+          utilities.get(collapsed).map((utility) => `${prefix}${utility}`),
         )
-        for (let replacement of potentialReplacements) replacements.add(replacement)
+        for (let { utility } of potentialReplacements) {
+          if (utility !== null) otherReplacements.add(utility)
+        }
 
-        for (let replacement of replacements) {
-          let signature =
-            designSystem.storage[UTILITY_SIGNATURE_KEY].get(signatureOptions).get(replacement)
-          if (signature !== collapsedSignature) continue // Not a safe replacement
-
+        let isSafeReplacement = (replacement: string) =>
+          hasSameSignature(collapsed, replacement) &&
+          !isRedundantNegative(replacement.slice(prefix.length), signatures) &&
           // The signatures can also be equal because different theme variables
           // have the same value by default. E.g.: `mt-card mb-card` and `my-4`
           // are both `1rem`, but `my-4` uses `--spacing` instead of
           // `--spacing-card`.
-          if (
-            !usesSameThemeVariables(themeVariables.get(collapsed), themeVariables.get(replacement))
-          ) {
-            continue // Not a safe replacement
-          }
+          usesSameThemeVariables(themeVariables.get(collapsed), themeVariables.get(replacement))
 
+        let replacement =
+          sortedCombo.find(isSafeReplacement) ??
+          index.firstInClassList(Array.from(otherReplacements).filter(isSafeReplacement), prefix)
+
+        if (replacement !== undefined) {
           // Use the replacement
           result.add(replacement)
 
@@ -555,8 +565,6 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
               drop.add(candidates[item])
             }
           }
-
-          break
         }
       }
     }
@@ -1632,7 +1640,7 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
   if (typeof targetSignature !== 'string') return candidate
 
   // Try a few options to find a suitable replacement utility
-  for (let replacementCandidate of tryReplacements(targetSignature, candidate)) {
+  for (let replacementCandidate of tryReplacements(candidate)) {
     if (!hasSameSignature(candidate, replacementCandidate)) {
       continue
     }
@@ -1648,11 +1656,10 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
   return candidate
 
   function* tryReplacements(
-    targetSignature: string,
     candidate: Extract<Candidate, { kind: 'functional' | 'arbitrary' }>,
   ): Generator<Candidate> {
     // Find a corresponding utility for the same signature
-    let replacements = utilities.get(targetSignature)
+    let replacements = utilities.get(designSystem.printCandidate(candidate))
 
     // Multiple utilities can map to the same signature.
     if (replacements.length > 1) {
@@ -1690,10 +1697,7 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
         designSystem.printCandidate(candidateWithoutModifier),
       )
       if (typeof targetSignatureWithoutModifier === 'string') {
-        for (let replacementCandidate of tryReplacements(
-          targetSignatureWithoutModifier,
-          candidateWithoutModifier,
-        )) {
+        for (let replacementCandidate of tryReplacements(candidateWithoutModifier)) {
           yield Object.assign({}, replacementCandidate, { modifier: candidate.modifier })
         }
       }
@@ -1737,19 +1741,17 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
       }
 
       let spacingMultiplier = designSystem.storage[SPACING_KEY]?.get(value) ?? null
-      let rootPrefix = ''
-      if (spacingMultiplier !== null && spacingMultiplier < 0) {
-        rootPrefix = '-'
-        spacingMultiplier = Math.abs(spacingMultiplier)
-      }
+      let onlyNegative = spacingMultiplier !== null && spacingMultiplier < 0
+      if (spacingMultiplier !== null) spacingMultiplier = Math.abs(spacingMultiplier)
 
-      for (let root of Array.from(designSystem.utilities.keys('functional')).sort(
-        // Sort negative roots after positive roots so that we can try
-        // `mt-*` before `-mt-*`. This is especially useful in situations where
-        // `-mt-[0px]` can be translated to `mt-[0px]`.
-        (a, z) => Number(a[0] === '-') - Number(z[0] === '-'),
-      )) {
-        if (rootPrefix) root = `${rootPrefix}${root}`
+      let index = designSystem.storage[UTILITY_INDEX_KEY]
+      let signatureDeclarations = designSystem.storage[SIGNATURE_DECLARATIONS_KEY].get(
+        options.signatureOptions,
+      )
+      let properties = signatureDeclarations.get(designSystem.printCandidate(candidate))?.keys()
+      let possibleValues = spacingMultiplier === null ? [value] : [value, `${spacingMultiplier}`]
+      for (let root of index.functionalRootsThatCanSet(properties ?? [], possibleValues)) {
+        if (onlyNegative && root[0] !== '-') continue
 
         // Try as bare value
         for (let replacementCandidate of parseCandidate(designSystem, `${root}-${value}`)) {
@@ -1841,6 +1843,7 @@ function allVariablesAreUsed(
     return true
   }
 
+  compileWithoutThemeInline(designSystem, designSystem.printCandidate(replacement))
   let replacementAsCss = designSystem
     .candidatesToCss([designSystem.printCandidate(replacement)])
     .join('\n')
@@ -1886,7 +1889,7 @@ function bareValueUtilities(candidate: Candidate, options: InternalCanonicalizeO
   if (typeof targetSignature !== 'string') return candidate
 
   // Try a few options to find a suitable replacement utility
-  for (let replacementCandidate of tryReplacements(targetSignature, candidate)) {
+  for (let replacementCandidate of tryReplacements(candidate)) {
     if (!hasSameSignature(candidate, replacementCandidate)) {
       continue
     }
@@ -1897,11 +1900,10 @@ function bareValueUtilities(candidate: Candidate, options: InternalCanonicalizeO
   return candidate
 
   function* tryReplacements(
-    targetSignature: string,
     candidate: Extract<Candidate, { kind: 'functional' }>,
   ): Generator<Candidate> {
     // Find a corresponding utility for the same signature
-    let replacements = utilities.get(targetSignature)
+    let replacements = utilities.get(designSystem.printCandidate(candidate))
 
     // Multiple utilities can map to the same signature.
     if (replacements.length > 1) {
@@ -1939,10 +1941,7 @@ function bareValueUtilities(candidate: Candidate, options: InternalCanonicalizeO
         designSystem.printCandidate(candidateWithoutModifier),
       )
       if (typeof targetSignatureWithoutModifier === 'string') {
-        for (let replacementCandidate of tryReplacements(
-          targetSignatureWithoutModifier,
-          candidateWithoutModifier,
-        )) {
+        for (let replacementCandidate of tryReplacements(candidateWithoutModifier)) {
           yield Object.assign({}, replacementCandidate, { modifier: candidate.modifier })
         }
       }
@@ -2869,7 +2868,13 @@ function createUtilitySignatureCache(
   designSystem: DesignSystem,
 ): DesignSystem['storage'][typeof UTILITY_SIGNATURE_KEY] {
   return new DefaultMap((options: SignatureOptions) => {
+    let outlines = designSystem.storage[UTILITY_OUTLINE_KEY].get(options)
+
     return new DefaultMap<string, string | symbol>((utility) => {
+      let outline = outlines.get(utility)
+      if (outline.kind === 'invalid') return Symbol()
+      if (outline.kind === 'exact') return printSignature(outline.declarations)
+
       try {
         // Compute the final signature, by generating the CSS for the utility
         let signature = toCss(compileUtilitySignatureAst(designSystem, utility, options))
@@ -2881,6 +2886,214 @@ function createUtilitySignatureCache(
       }
     })
   })
+}
+
+type SignatureDeclarations = Map<string, Set<string>>
+
+const SIGNATURE_DECLARATIONS_KEY = Symbol()
+function createSignatureDeclarationsCache(
+  designSystem: DesignSystem,
+): DesignSystem['storage'][typeof SIGNATURE_DECLARATIONS_KEY] {
+  return new DefaultMap((options: SignatureOptions) => {
+    let signatures = designSystem.storage[UTILITY_SIGNATURE_KEY].get(options)
+    let outlines = designSystem.storage[UTILITY_OUTLINE_KEY].get(options)
+
+    return new DefaultMap<string, SignatureDeclarations | null>((utility) => {
+      let outline = outlines.get(utility)
+      if (outline.kind === 'invalid') return null
+
+      let declarations = new DefaultMap((_property: string) => new Set<string>())
+      if (outline.kind === 'exact') {
+        for (let [property, value] of outline.declarations) declarations.get(property).add(value)
+        return declarations
+      }
+
+      try {
+        let ast = compileUtilitySignatureAst(designSystem, utility, options)
+
+        // Compiling is slow and we always need the signature as well
+        if (!signatures.has(utility)) signatures.set(utility, toCss(ast))
+
+        walk(ast, (node) => {
+          if (node.kind === 'declaration') declarations.get(node.property).add(node.value!)
+        })
+        return declarations
+      } catch {
+        return null
+      }
+    })
+  })
+}
+
+// What we can tell about the signature of a utility without going through
+// `@apply` and `canonicalizeAst`, because that is slow.
+type UtilityOutline =
+  | { kind: 'invalid' }
+  | { kind: 'unknown' }
+  | { kind: 'exact'; declarations: Map<string, string> }
+  | { kind: 'partial'; declarations: Map<string, string>; nestedProperties: Set<string> }
+
+const INVALID: UtilityOutline = { kind: 'invalid' }
+const UNKNOWN: UtilityOutline = { kind: 'unknown' }
+
+function isIgnoredInSignature(node: AstNode) {
+  if (node.kind === 'comment') return true
+  if (node.kind === 'declaration') return node.value === undefined || node.property === '--tw-sort'
+  return (
+    node.kind === 'at-root' &&
+    node.nodes.every((child) => child.kind === 'at-rule' && child.name === '@property')
+  )
+}
+
+const UTILITY_OUTLINE_KEY = Symbol()
+function createUtilityOutlineCache(
+  designSystem: DesignSystem,
+): DesignSystem['storage'][typeof UTILITY_OUTLINE_KEY] {
+  let substitutedValues = new DefaultMap((value: string) => {
+    let node = decl('--value', value)
+    substituteFunctions([node], designSystem)
+    return node.value!
+  })
+
+  return new DefaultMap((options: SignatureOptions) => {
+    let declarationValues = designSystem.storage[DECLARATION_VALUE_KEY].get(options)
+
+    return new DefaultMap((utility: string, self): UtilityOutline => {
+      let isCombination = utility.includes(' ')
+      if (isCombination) return mergeOutlines(utility.split(' ').map((part) => self.get(part)))
+
+      let isUtilityForApply = !/^--|\s/.test(utility)
+      if (!isUtilityForApply) return UNKNOWN
+
+      let { prefix } = designSystem.theme
+      if (prefix && !utility.startsWith(prefix)) utility = `${prefix}:${utility}`
+
+      if (designSystem.invalidCandidates.has(utility)) return INVALID
+
+      try {
+        return temporarilyDisableThemeInline(designSystem, () => {
+          let candidates = designSystem.parseCandidate(utility)
+          if (candidates.some((x) => x.variants.length > 0 || x.important)) return UNKNOWN
+
+          let asts = candidates.flatMap((x) => compileBaseUtility(x, designSystem))
+          if (asts.length === 0) return INVALID
+          if (asts.length > 1) return UNKNOWN
+          return createOutline(asts[0])
+        })
+      } catch {
+        return UNKNOWN
+      }
+    })
+
+    // This has to match what `canonicalizeAst` does to the declarations
+    function createOutline(nodes: AstNode[]): UtilityOutline {
+      let siblings: Declaration[] = []
+      let nestedRules: AstNode[] = []
+      for (let node of nodes) {
+        if (isIgnoredInSignature(node)) continue
+
+        if (node.kind === 'declaration') {
+          if (node.important) return UNKNOWN
+          let value = node.value!
+          if (THEME_FUNCTION_INVOCATION.test(value)) value = substitutedValues.get(value)
+          siblings.push(decl(node.property, value))
+        } else if (node.kind === 'at-root' || node.kind === 'context') {
+          // Replaced by their children, which can override other declarations
+          return UNKNOWN
+        } else {
+          nestedRules.push(node)
+        }
+      }
+
+      let declarations = new Map<string, string>()
+      for (let idx = 0; idx < siblings.length; idx++) {
+        let node = siblings[idx]
+
+        let shadowed = shadowedProperty(node.property)
+        let isRedundant = siblings.some((x) => x.property === shadowed && x.value === node.value)
+        if (isRedundant) {
+          siblings.splice(idx--, 1)
+          continue
+        }
+
+        if (options.features & SignatureFeatures.ExpandProperties) {
+          let expanded = expandDeclaration(node, options.features)
+          if (expanded) {
+            siblings.splice(idx--, 1, ...(expanded as Declaration[]))
+            continue
+          }
+        }
+
+        let { value } = declarationValues.get(node.value!)
+        declarations.set(node.property, normalizeHexColors(node.property, value))
+      }
+
+      if (nestedRules.length === 0) return { kind: 'exact', declarations }
+
+      let nestedProperties = withExpansions(propertiesIn(nestedRules))
+      if (nestedProperties === 'unknown') return UNKNOWN
+      return { kind: 'partial', declarations, nestedProperties }
+    }
+  })
+}
+
+function mergeOutlines(outlines: UtilityOutline[]): UtilityOutline {
+  let merged = new Map<string, string>()
+  for (let outline of outlines) {
+    if (outline.kind !== 'exact') return UNKNOWN
+
+    for (let [property, value] of outline.declarations) {
+      let couldBeOverridden = merged.has(property)
+      if (couldBeOverridden) return UNKNOWN
+      merged.set(property, value)
+    }
+  }
+
+  for (let outline of outlines) {
+    if (outline.kind !== 'exact') return UNKNOWN
+
+    for (let property of outline.declarations.keys()) {
+      let shadowed = shadowedProperty(property)
+      if (shadowed === null) continue
+      let isShadowedByOtherUtility = merged.has(shadowed) && !outline.declarations.has(shadowed)
+      if (isShadowedByOtherUtility) return UNKNOWN
+    }
+  }
+
+  return { kind: 'exact', declarations: merged }
+}
+
+// Prints the same as `toCss` for the AST of `compileUtilitySignatureAst`
+function printSignature(declarations: Map<string, string>) {
+  let css = '.x {\n'
+  for (let [property, value] of Array.from(declarations).sort(([a], [z]) => a.localeCompare(z))) {
+    css += `  ${property}: ${value};\n`
+  }
+  return `${css}}\n`
+}
+
+function couldMatch(outline: UtilityOutline, target: SignatureDeclarations) {
+  if (outline.kind === 'unknown') return true
+  if (outline.kind === 'invalid') return false
+
+  for (let [property, value] of outline.declarations) {
+    if (!target.has(property) || !target.get(property)!.has(value)) return false
+  }
+  for (let property of target.keys()) {
+    if (outline.declarations.has(property)) continue
+    if (outline.kind === 'partial' && outline.nestedProperties.has(property)) continue
+    return false
+  }
+  return true
+}
+
+// Ensure hex colors are always lowercased
+function normalizeHexColors(property: string, value: string) {
+  // Leave CSS variables alone
+  if (property[0] === '-' && property[1] === '-') return value
+
+  HEX_REGEX.lastIndex = 0
+  return value.replace(HEX_REGEX, (color) => color.toLowerCase())
 }
 
 // For each declaration in the signature of a utility, the theme variables that
@@ -2916,6 +3129,17 @@ function createUtilityThemeVariablesCache(
         return null
       }
     })
+  })
+}
+
+// Signatures are computed without `@theme inline`, but the compiled AST nodes are
+// cached. Compile them in the same way everywhere, otherwise the result depends
+// on what was compiled first.
+function compileWithoutThemeInline(designSystem: DesignSystem, utility: string) {
+  temporarilyDisableThemeInline(designSystem, () => {
+    for (let candidate of parseCandidate(designSystem, utility)) {
+      designSystem.compileAstNodes(candidate, CompileAstFlags.RespectImportant)
+    }
   })
 }
 
@@ -2974,6 +3198,54 @@ const TW_VARIABLE_PROPERTIES: Record<string, string> = {
   '--tw-tracking': 'letter-spacing',
 }
 
+function shadowedProperty(property: string) {
+  if (!property.startsWith('--tw-')) return null
+  return TW_VARIABLE_PROPERTIES[property] ?? property.slice(5)
+}
+
+const DECLARATION_VALUE_KEY = Symbol()
+function createDeclarationValueCache(
+  designSystem: DesignSystem,
+): DesignSystem['storage'][typeof DECLARATION_VALUE_KEY] {
+  return new DefaultMap((options: SignatureOptions) => {
+    return new DefaultMap((value: string) => {
+      // Resolve theme values to their inlined value.
+      let themeVariables = new Set<string>()
+      if (value.includes('var(')) {
+        value = resolveVariablesInValue(value, designSystem, themeVariables)
+      }
+
+      let valueAst = ValueParser.parse(value)
+
+      // Very basic `calc(…)` constant folding to handle the spacing scale
+      // multiplier:
+      //
+      // Input:  `--spacing(4)`
+      //       → `calc(var(--spacing, 0.25rem) * 4)`
+      //       → `calc(0.25rem * 4)`       ← this is the case we will see
+      //                                     after inlining the variable
+      //       → `1rem`
+      let [folded, foldedValueAst] = constantFoldDeclarationAst(valueAst, options.rem)
+
+      // Normalize `calc(…)` expressions such that arguments that are
+      // associatively equivalent are rendered in the same way.
+      //
+      // `calc(var(--foo) * -1)` === `calc(-1 * var(--foo))`
+      let [normalized, canonicalizedValueAst] = canonicalizeCalcExpressionsAst(foldedValueAst)
+
+      if (folded || normalized) {
+        value = ValueParser.toCss(canonicalizedValueAst)
+      }
+
+      // We will normalize the `value`, this is the same kind of logic we use
+      // when printing arbitrary values. It will remove unnecessary whitespace.
+      //
+      // Essentially normalizing the `value` to a canonical form.
+      return { value: printArbitraryValue(value), themeVariables: Array.from(themeVariables) }
+    })
+  })
+}
+
 // Optimize the CSS AST to make it suitable for signature comparison. We want to
 // expand declarations, ignore comments, sort declarations etc...
 //
@@ -2985,7 +3257,7 @@ function canonicalizeAst(
   options: SignatureOptions,
   themeVariables?: DefaultMap<AstNode, Set<string>>,
 ) {
-  let { rem } = options
+  let declarationValues = designSystem.storage[DECLARATION_VALUE_KEY].get(options)
 
   walk(ast, {
     enter(node, ctx) {
@@ -2996,8 +3268,8 @@ function canonicalizeAst(
         }
 
         // Ignore `--tw-{property}` if `{property}` exists with the same value
-        if (node.property.startsWith('--tw-')) {
-          let property = TW_VARIABLE_PROPERTIES[node.property] ?? node.property.slice(5)
+        let property = shadowedProperty(node.property)
+        if (property !== null) {
           if (
             ctx.siblings.some(
               (sibling) =>
@@ -3016,39 +3288,12 @@ function canonicalizeAst(
           if (replacement) return WalkAction.Replace(replacement)
         }
 
-        // Resolve theme values to their inlined value.
-        if (node.value.includes('var(')) {
-          node.value = resolveVariablesInValue(node.value, designSystem, themeVariables?.get(node))
+        let canonical = declarationValues.get(node.value)
+        if (themeVariables && canonical.themeVariables.length > 0) {
+          let inlined = themeVariables.get(node)
+          for (let variable of canonical.themeVariables) inlined.add(variable)
         }
-
-        let valueAst = ValueParser.parse(node.value)
-
-        // Very basic `calc(…)` constant folding to handle the spacing scale
-        // multiplier:
-        //
-        // Input:  `--spacing(4)`
-        //       → `calc(var(--spacing, 0.25rem) * 4)`
-        //       → `calc(0.25rem * 4)`       ← this is the case we will see
-        //                                     after inlining the variable
-        //       → `1rem`
-        let [folded, foldedValueAst] = constantFoldDeclarationAst(valueAst, rem)
-
-        // Normalize `calc(…)` expressions such that arguments that are
-        // associatively equivalent are rendered in the same way.
-        //
-        // `calc(var(--foo) * -1)` === `calc(-1 * var(--foo))`
-        let [normalized, canonicalizedValueAst] = canonicalizeCalcExpressionsAst(foldedValueAst)
-
-        if (folded || normalized) {
-          node.value = ValueParser.toCss(canonicalizedValueAst)
-        }
-
-        // We will normalize the `node.value`, this is the same kind of logic
-        // we use when printing arbitrary values. It will remove unnecessary
-        // whitespace.
-        //
-        // Essentially normalizing the `node.value` to a canonical form.
-        node.value = printArbitraryValue(node.value)
+        node.value = canonical.value
       }
 
       // Replace special nodes with its children
@@ -3097,14 +3342,7 @@ function canonicalizeAst(
 
       //
       else if (node.kind === 'declaration' && node.value) {
-        // Leave CSS variables alone
-        if (node.property[0] === '-' && node.property[1] === '-') return
-
-        // Ensure hex colors are always lowercased
-        {
-          HEX_REGEX.lastIndex = 0
-          node.value = node.value.replace(HEX_REGEX, (color) => color.toLowerCase())
-        }
+        node.value = normalizeHexColors(node.property, node.value)
       }
     },
   })
@@ -3246,153 +3484,114 @@ function resolveVariablesInValue(
   return value
 }
 
-// Index all static utilities by property and value
-const STATIC_UTILITIES_KEY = Symbol()
-function createStaticUtilitiesCache(): DesignSystem['storage'][typeof STATIC_UTILITIES_KEY] {
-  return new DefaultMap((_optiones: SignatureOptions) => {
-    return new DefaultMap((_property: string) => {
-      return new DefaultMap((_value: string) => {
-        return new Set<string>()
-      })
-    })
-  })
+interface PossibleReplacement {
+  // Utilities in the class list can be looked up by their signature instead
+  utility: string | null
+  properties: Set<string>
 }
 
-const UTILITY_PROPERTIES_KEY = Symbol()
-function createUtilityPropertiesCache(
+interface ClassListEntries {
+  byDeclaration: Map<string, string[]>
+  withoutKnownDeclaration: string[]
+  propertySets: Set<Set<string>>
+}
+
+function isSubset<T>(a: Set<T>, b: Set<T>) {
+  if (a.size > b.size) return false
+  for (let item of a) {
+    if (!b.has(item)) return false
+  }
+  return true
+}
+
+function suffixAfterRoot(designSystem: DesignSystem, utility: string) {
+  for (let candidate of parseCandidate(designSystem, utility)) {
+    if (candidate.kind !== 'functional' || candidate.value === null) continue
+    return printUnprefixedCandidate(designSystem, candidate).slice(candidate.root.length)
+  }
+  return null
+}
+
+// E.g.: `-mt-0` does the same as `mt-0`
+function isRedundantNegative(name: string, signatures: DefaultMap<string, string | symbol>) {
+  return (
+    name[0] === '-' && name.endsWith('-0') && signatures.get(name) === signatures.get(name.slice(1))
+  )
+}
+
+const UTILITY_INDEX_KEY = Symbol()
+
+const CLASS_LIST_ENTRIES_KEY = Symbol()
+function createClassListEntriesCache(
   designSystem: DesignSystem,
-): DesignSystem['storage'][typeof UTILITY_PROPERTIES_KEY] {
+): DesignSystem['storage'][typeof CLASS_LIST_ENTRIES_KEY] {
   return new DefaultMap((options: SignatureOptions) => {
-    return new DefaultMap((className) => {
-      let localPropertyValueLookup = new DefaultMap((_property) => new Set<string>())
+    let signatureDeclarations = designSystem.storage[SIGNATURE_DECLARATIONS_KEY].get(options)
+    let outlines = designSystem.storage[UTILITY_OUTLINE_KEY].get(options)
 
-      if (designSystem.theme.prefix && !className.startsWith(designSystem.theme.prefix)) {
-        className = `${designSystem.theme.prefix}:${className}`
-      }
-      let parsed = designSystem.parseCandidate(className)
-      if (parsed.length === 0) return localPropertyValueLookup
+    let propertySetByKey = new DefaultMap((key: string) => new Set(key.split('\0')))
 
-      try {
-        let ast = designSystem.compileAstNodes(parsed[0]).map((x) => cloneAstNode(x.node))
-        walk(canonicalizeAst(designSystem, ast, options), (node) => {
-          if (node.kind === 'declaration') {
-            localPropertyValueLookup.get(node.property).add(node.value!)
-            designSystem.storage[STATIC_UTILITIES_KEY].get(options)
-              .get(node.property)
-              .get(node.value!)
-              .add(className)
-          }
-        })
-      } catch {
-        // Ignore errors, this could happen when we call a plugin with a value
-        // it didn't expect. But since plugins are functions, we can't know
-        // ahead of time what it expects.
+    return new DefaultMap((group: UtilityGroup): ClassListEntries => {
+      let byDeclaration = new DefaultMap((_declaration: string) => [] as string[])
+      let withoutKnownDeclaration: string[] = []
+      let propertySets = new Set<Set<string>>()
+
+      for (let utility of group.utilitiesInClassList()) {
+        let outline = outlines.get(utility)
+        if (outline.kind === 'invalid') continue
+
+        let [firstDeclaration] = outline.kind === 'unknown' ? [] : outline.declarations
+        if (firstDeclaration) byDeclaration.get(firstDeclaration.join(':')).push(utility)
+        else withoutKnownDeclaration.push(utility)
+
+        let declarations =
+          outline.kind === 'exact' ? outline.declarations : signatureDeclarations.get(utility)
+        if (declarations === null || declarations.size === 0) continue
+        propertySets.add(propertySetByKey.get(Array.from(declarations.keys()).join('\0')))
       }
 
-      return localPropertyValueLookup
+      return { byDeclaration, withoutKnownDeclaration, propertySets }
     })
   })
 }
 
-const DYNAMIC_UTILITIES_KEY = Symbol()
-function createDynamicUtilitiesCache(
-  designSystem: DesignSystem,
-): DesignSystem['storage'][typeof DYNAMIC_UTILITIES_KEY] {
-  return new DefaultMap((signatureOptions: SignatureOptions) => {
-    let computeUtilitiesPropertiesLookup =
-      designSystem.storage[UTILITY_PROPERTIES_KEY].get(signatureOptions)
-
-    return new DefaultMap((candidate: string) => {
-      let result = new DefaultMap(
-        (_property: string) => new DefaultMap((_value: string) => new Set<string>()),
-      )
-
-      let relevantProperties = new Set(computeUtilitiesPropertiesLookup.get(candidate).keys())
-      if (relevantProperties.size === 0) return result
-
-      for (let parsedCandidate of parseCandidate(designSystem, candidate)) {
-        if (parsedCandidate.kind !== 'functional' || parsedCandidate.value === null) {
-          continue
-        }
-
-        for (let root of designSystem.utilities.keys('functional')) {
-          if (root === parsedCandidate.root) continue // Skip self
-
-          let replacement = printUnprefixedCandidate(designSystem, {
-            ...cloneCandidate(parsedCandidate),
-            root,
-          })
-
-          let propertyValues = computeUtilitiesPropertiesLookup.get(replacement)
-          for (let [property, values] of propertyValues) {
-            if (!relevantProperties.has(property)) continue // Skip properties that are not relevant for the current candidate
-
-            for (let value of values) {
-              result.get(property).get(value).add(replacement)
-            }
-          }
-        }
-
-        return result
-      }
-
-      return result
-    })
-  })
-}
-
-// For all static utilities in the system, compute a lookup table that maps the
-// utility signature to the utility name. This is used to find the utility name
-// for a given utility signature.
-//
-// For all functional utilities, we can compute static-like utilities by
-// essentially pre-computing the values and modifiers. This is a bit slow, but
-// also only has to happen once per design system.
+// Computing the signature of the whole class list is slow, so this only looks at
+// the utilities that can set the same properties.
 const PRE_COMPUTED_UTILITIES_KEY = Symbol()
 function createPreComputedUtilitiesCache(
   designSystem: DesignSystem,
 ): DesignSystem['storage'][typeof PRE_COMPUTED_UTILITIES_KEY] {
   return new DefaultMap((options: SignatureOptions) => {
+    let index = designSystem.storage[UTILITY_INDEX_KEY]
     let signatures = designSystem.storage[UTILITY_SIGNATURE_KEY].get(options)
-    let lookup = new DefaultMap<string, string[]>(() => [])
+    let signatureDeclarations = designSystem.storage[SIGNATURE_DECLARATIONS_KEY].get(options)
+    let hasSameSignature = designSystem.storage[COMPARE_CANDIDATES_KEY].get(options)
+    let entries = designSystem.storage[CLASS_LIST_ENTRIES_KEY].get(options)
 
-    // Right now all plugins are implemented using functions so they are a black
-    // box. Let's use the `getClassList` and consider every known suggestion as a
-    // static utility for now.
-    for (let [className, meta] of designSystem.getClassList()) {
-      let signature = signatures.get(className)
-      if (typeof signature !== 'string') continue
+    return new DefaultMap((target: string) => {
+      let declarations = signatureDeclarations.get(target)
+      if (declarations === null) return []
 
-      // Skip the utility if `-{utility}-0` has the same signature as
-      // `{utility}-0` (its positive version). This will prefer positive values
-      // over negative values.
-      if (className[0] === '-' && className.endsWith('-0')) {
-        let positiveSignature = signatures.get(className.slice(1))
-        if (typeof positiveSignature === 'string' && signature === positiveSignature) {
-          continue
-        }
-      }
+      let result = new Set<string>()
+      for (let group of index.groupsThatCanSet(declarations.keys())) {
+        let { byDeclaration, withoutKnownDeclaration } = entries.get(group)
 
-      lookup.get(signature).push(className)
-      designSystem.storage[UTILITY_PROPERTIES_KEY].get(options).get(className)
-
-      for (let modifier of meta.modifiers) {
-        // Modifiers representing numbers can be computed and don't need to be
-        // pre-computed. Doing the math and at the time of writing this, this
-        // would save you 250k additionally pre-computed utilities...
-        if (isValidSpacingMultiplier(modifier)) {
-          continue
+        let utilities = withoutKnownDeclaration.slice()
+        for (let [property, values] of declarations) {
+          for (let value of values) {
+            let declaration = `${property}:${value}`
+            if (byDeclaration.has(declaration)) utilities.push(...byDeclaration.get(declaration)!)
+          }
         }
 
-        let classNameWithModifier = `${className}/${modifier}`
-        let signature = signatures.get(classNameWithModifier)
-        if (typeof signature !== 'string') continue
-        lookup.get(signature).push(classNameWithModifier)
-        designSystem.storage[UTILITY_PROPERTIES_KEY].get(options).get(classNameWithModifier)
+        for (let utility of utilities) {
+          if (!hasSameSignature(target, utility)) continue
+          if (isRedundantNegative(utility, signatures)) continue
+          result.add(utility)
+        }
       }
-    }
-
-    return lookup
+      return Array.from(result)
+    })
   })
 }
 
@@ -3684,7 +3883,11 @@ function createPreComputedVariantsCache(
   })
 }
 
+const designSystemsWithoutThemeInline = new WeakSet<DesignSystem>()
 function temporarilyDisableThemeInline<T>(designSystem: DesignSystem, cb: () => T): T {
+  let isAlreadyDisabled = designSystemsWithoutThemeInline.has(designSystem)
+  if (isAlreadyDisabled) return cb()
+
   // Turn off `@theme inline` feature such that `@theme` and `@theme inline` are
   // considered the same. The biggest motivation for this is referencing
   // variables in another namespace that happen to contain the same value as the
@@ -3730,10 +3933,13 @@ function temporarilyDisableThemeInline<T>(designSystem: DesignSystem, cb: () => 
     return value
   }
 
+  designSystemsWithoutThemeInline.add(designSystem)
   try {
     // Run the callback with the `@theme inline` feature disabled
     return cb()
   } finally {
+    designSystemsWithoutThemeInline.delete(designSystem)
+
     // Restore the `@theme inline` to the original value
     // @ts-expect-error We are monkey-patching a method that's private
     designSystem.theme.values.get = originalGet
