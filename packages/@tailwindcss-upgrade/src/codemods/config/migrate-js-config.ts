@@ -24,6 +24,7 @@ import {
   isValidOpacityValue,
   isValidSpacingMultiplier,
 } from '../../../../tailwindcss/src/utils/infer-data-type'
+import { segment } from '../../../../tailwindcss/src/utils/segment'
 import * as ValueParser from '../../../../tailwindcss/src/value-parser'
 import { findStaticPlugins, type StaticPluginOptions } from '../../utils/extract-static-plugins'
 import { highlight, info, relative } from '../../utils/renderer'
@@ -118,6 +119,7 @@ async function migrateTheme(
   let css = ''
   let prevSectionKey = ''
   let themeSection: string[] = []
+  let inlineThemeSection: string[] = []
   let keyframesCss = ''
   let variants = new Map<string, string>()
 
@@ -252,7 +254,16 @@ async function migrateTheme(
         }
       }
 
-      themeSection.push(`  ${escape(`--${property}`)}: ${value};`)
+      let declaration = `  ${escape(`--${property}`)}: ${value};`
+
+      // A `drop-shadow-*` value with multiple shadows only works when it is
+      // inlined, because every shadow needs its own `drop-shadow(…)`. In v3 this
+      // is the array syntax, e.g.: `dropShadow: { lg: ['…', '…'] }`.
+      if (key[0] === 'dropShadow' && segment(`${value}`, ',').length > 1) {
+        inlineThemeSection.push(declaration)
+      } else {
+        themeSection.push(declaration)
+      }
     }
   }
 
@@ -260,11 +271,22 @@ async function migrateTheme(
     themeSection.push('', keyframesCss)
   }
 
-  if (themeSection.length > 0) {
+  // `themeSection` can contain only the blank lines between sections when all
+  // values ended up in the `@theme inline` block.
+  let hasThemeValues = themeSection.some((line) => line !== '')
+
+  if (hasThemeValues || inlineThemeSection.length > 0) {
     css += `\n@tw-bucket theme {\n`
-    css += `\n@theme {\n`
-    css += themeSection.join('\n') + '\n'
-    css += '}\n' // @theme
+    if (hasThemeValues) {
+      css += `\n@theme {\n`
+      css += themeSection.join('\n') + '\n'
+      css += '}\n' // @theme
+    }
+    if (inlineThemeSection.length > 0) {
+      css += `\n@theme inline {\n`
+      css += inlineThemeSection.join('\n') + '\n'
+      css += '}\n' // @theme
+    }
     css += '}\n' // @tw-bucket
   }
 
