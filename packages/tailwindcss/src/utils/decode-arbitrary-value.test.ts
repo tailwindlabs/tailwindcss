@@ -87,6 +87,13 @@ describe('adds spaces around math operators', () => {
     // With percentages
     ['calc(100%-var(--foo))', 'calc(100% - var(--foo))'],
 
+    // Keep underscores in variable names even when a math operator touches the function
+    ['calc(2*var(--col_width))', 'calc(2 * var(--col_width))'],
+    ['calc(100%-var(--nav_width,_1rem))', 'calc(100% - var(--nav_width, 1rem))'],
+    ['calc(var(--left_gap)+var(--right_gap))', 'calc(var(--left_gap) + var(--right_gap))'],
+    ['calc(1rem-theme(--spacing-1_5))', 'calc(1rem - theme(--spacing-1_5))'],
+    ['calc(--my-var(a_b)+1px)', 'calc(--my-var(a b) + 1px)'],
+
     // With uppercase units
     ['calc(100PX-theme(spacing.1))', 'calc(100PX - theme(spacing.1))'],
 
