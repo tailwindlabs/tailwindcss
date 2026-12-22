@@ -12,7 +12,7 @@ const SINGLE_QUOTE = 0x27
 // of parens, brackets, and braces. It is used to determine if a character is at
 // the top-level of a string. This is a performance optimization to avoid memory
 // allocations on every call to `segment`.
-const closingBracketStack = new Uint8Array(256)
+let closingBracketStack = new Uint8Array(256)
 
 /**
  * This splits a string on a top-level character.
@@ -70,14 +70,17 @@ export function segment(input: string, separator: string) {
         }
         break
       case OPEN_PAREN:
+        ensureStackCapacity(stackPos)
         closingBracketStack[stackPos] = CLOSE_PAREN
         stackPos++
         break
       case OPEN_BRACKET:
+        ensureStackCapacity(stackPos)
         closingBracketStack[stackPos] = CLOSE_BRACKET
         stackPos++
         break
       case OPEN_CURLY:
+        ensureStackCapacity(stackPos)
         closingBracketStack[stackPos] = CLOSE_CURLY
         stackPos++
         break
@@ -99,4 +102,12 @@ export function segment(input: string, separator: string) {
   parts.push(input.slice(lastPos))
 
   return parts
+}
+
+function ensureStackCapacity(stackPos: number) {
+  if (stackPos < closingBracketStack.length) return
+
+  let expanded = new Uint8Array(closingBracketStack.length * 2)
+  expanded.set(closingBracketStack)
+  closingBracketStack = expanded
 }
