@@ -5,6 +5,36 @@ let parser = new Parser()
 parser.setLanguage(TS.typescript)
 const treesitter = String.raw
 
+// A config object with a `plugins` property, that is stored in a variable
+const CONFIG_VARIABLE = treesitter`
+  (lexical_declaration
+    kind: "const"
+    (variable_declarator
+      name: (identifier) @_config
+      value: [
+        (satisfies_expression (object
+          (pair
+            key: (property_identifier) @_name (#eq? @_name "plugins")
+            value: (array) @imports
+          )
+        ))
+        (as_expression (object
+          (pair
+            key: (property_identifier) @_name (#eq? @_name "plugins")
+            value: (array) @imports
+          )
+        ))
+        (object
+          (pair
+            key: (property_identifier) @_name (#eq? @_name "plugins")
+            value: (array) @imports
+          )
+        )
+      ]
+    )
+  )
+`
+
 // Extract `plugins` property of the object export for both ESM and CJS files
 const PLUGINS_QUERY = new Parser.Query(
   TS.typescript,
@@ -58,6 +88,25 @@ const PLUGINS_QUERY = new Parser.Query(
           )
         ]
       )
+    )
+
+    ; const config = {}; export default config
+    (program
+      ${CONFIG_VARIABLE}
+      (export_statement value: (identifier) @_exported)
+      (#eq? @_config @_exported)
+    )
+
+    ; const config = {}; module.exports = config
+    (program
+      ${CONFIG_VARIABLE}
+      (expression_statement
+        (assignment_expression
+          left: (member_expression) @_left (#eq? @_left "module.exports")
+          right: (identifier) @_exported
+        )
+      )
+      (#eq? @_config @_exported)
     )
   `,
 )
@@ -152,7 +201,8 @@ export function findStaticPlugins(source: string): [string, null | StaticPluginO
           if (
             pluginDefinition.type === '[' ||
             pluginDefinition.type === ']' ||
-            pluginDefinition.type === ','
+            pluginDefinition.type === ',' ||
+            pluginDefinition.type === 'comment'
           )
             continue
 
@@ -168,7 +218,9 @@ export function findStaticPlugins(source: string): [string, null | StaticPluginO
               plugins.push([pluginDefinition.children[1].text, null])
               break
             case 'call_expression':
-              let matches = PLUGIN_CALL_OPTIONS_QUERY.matches(pluginDefinition)
+              let matches = PLUGIN_CALL_OPTIONS_QUERY.matches(pluginDefinition, {
+                maxStartDepth: 0,
+              })
               if (matches.length === 0) return null
 
               let moduleName: string | null = null

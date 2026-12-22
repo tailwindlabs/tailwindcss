@@ -424,7 +424,10 @@ function canMigrateConfig(unresolvedConfig: Config, source: string): boolean {
     return false
   }
 
-  if (findStaticPlugins(source) === null) {
+  // Finding fewer or more plugins in the source than in the evaluated config
+  // means that removing the config file would lose or change plugins
+  let staticPlugins = findStaticPlugins(source)
+  if (staticPlugins === null || staticPlugins.length !== (plugins?.length ?? 0)) {
     return false
   }
 
