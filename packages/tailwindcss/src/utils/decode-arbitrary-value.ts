@@ -1,5 +1,5 @@
 import * as ValueParser from '../value-parser'
-import { addWhitespaceAroundMathOperators } from './math-operators'
+import { addWhitespaceAroundMathOperators, isFunctionStart } from './math-operators'
 
 export function decodeArbitraryValue(input: string): string {
   // There are definitely no functions in the input, so bail early
@@ -45,6 +45,15 @@ function convertUnderscoresToWhitespace(input: string, skipUnderscoreToSpace = f
   return output
 }
 
+// The value parser can include a preceding operator in the function name,
+// e.g. `2*var` in `calc(2*var(--col_width))`. An underscore represents a space.
+function isFunctionCall(value: string, name: string) {
+  if (!value.endsWith(name)) return false
+
+  let start = value.length - name.length
+  return value[start - 1] === '_' || isFunctionStart(value, start)
+}
+
 function recursivelyDecodeArbitraryValues(ast: ValueParser.ValueAstNode[]) {
   for (let node of ast) {
     switch (node.kind) {
@@ -55,12 +64,7 @@ function recursivelyDecodeArbitraryValues(ast: ValueParser.ValueAstNode[]) {
           break
         }
 
-        if (
-          node.value === 'var' ||
-          node.value.endsWith('_var') ||
-          node.value === 'theme' ||
-          node.value.endsWith('_theme')
-        ) {
+        if (isFunctionCall(node.value, 'var') || isFunctionCall(node.value, 'theme')) {
           node.value = convertUnderscoresToWhitespace(node.value)
           for (let i = 0; i < node.nodes.length; i++) {
             // Don't decode underscores to spaces in the first argument of var()
