@@ -2996,9 +2996,9 @@ export function createUtilities(theme: Theme) {
       property('--tw-gradient-to', '#0000', '<color>'),
       property('--tw-gradient-stops'),
       property('--tw-gradient-via-stops'),
-      property('--tw-gradient-from-position', '0%', '<length-percentage>'),
-      property('--tw-gradient-via-position', '50%', '<length-percentage>'),
-      property('--tw-gradient-to-position', '100%', '<length-percentage>'),
+      property('--tw-gradient-from-position', '0%', '<length-percentage> | <angle>'),
+      property('--tw-gradient-via-position', '50%', '<length-percentage> | <angle>'),
+      property('--tw-gradient-to-position', '100%', '<length-percentage> | <angle>'),
     ])
   }
 
@@ -3015,9 +3015,11 @@ export function createUtilities(theme: Theme) {
       if (candidate.value.kind === 'arbitrary') {
         let value: string | null = candidate.value.value
         let type =
-          candidate.value.dataType ?? inferDataType(value, ['color', 'length', 'percentage'])
+          candidate.value.dataType ??
+          inferDataType(value, ['color', 'length', 'percentage', 'angle'])
 
         switch (type) {
+          case 'angle':
           case 'length':
           case 'percentage': {
             if (candidate.modifier) return
