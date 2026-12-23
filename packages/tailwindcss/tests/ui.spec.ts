@@ -126,6 +126,10 @@ test('background gradient, going from 3 to 2', async ({ page }) => {
 for (let [classes, expected] of [
   ['bg-conic from-red', 'conic-gradient(in oklab, rgb(255, 0, 0) 0%, rgba(0, 0, 0, 0) 100%)'],
   [
+    'bg-conic from-red from-[90deg] via-green via-[0.5turn] to-blue to-[angle:270deg]',
+    'conic-gradient(in oklab, rgb(255, 0, 0) 90deg, rgb(0, 255, 0) 180deg, rgb(0, 0, 255) 270deg)',
+  ],
+  [
     'bg-conic-45 from-red',
     'conic-gradient(from 45deg in oklab, rgb(255, 0, 0) 0%, rgba(0, 0, 0, 0) 100%)',
   ],
