@@ -3252,11 +3252,15 @@ export function createUtilities(theme: Theme) {
     ])
 
   type MaskStopDescription = {
+    // Defaults to `true`. Stops in a conic gradient can't be lengths.
+    supportsSpacing?: boolean
     color: (value: string) => AstNode[] | undefined
     position: (value: string) => AstNode[] | undefined
   }
 
   function maskStopUtility(classRoot: string, desc: MaskStopDescription) {
+    let supportsSpacing = desc.supportsSpacing ?? true
+
     utilities.functional(classRoot, (candidate) => {
       if (!candidate.value) return
 
@@ -3304,6 +3308,7 @@ export function createUtilities(theme: Theme) {
 
         switch (type) {
           case 'number': {
+            if (!supportsSpacing) return
             let multiplier = theme.resolve(null, ['--spacing'])
             if (!multiplier) return
             if (!isValidSpacingMultiplier(candidate.value.value)) return
@@ -3344,7 +3349,7 @@ export function createUtilities(theme: Theme) {
 
       // Spacing Scale
       {
-        values: theme.get(['--spacing']) ? DEFAULT_SPACING_SUGGESTIONS : [],
+        values: supportsSpacing && theme.get(['--spacing']) ? DEFAULT_SPACING_SUGGESTIONS : [],
       },
 
       // Colors
@@ -3744,6 +3749,7 @@ export function createUtilities(theme: Theme) {
   ])
 
   maskStopUtility('mask-conic-from', {
+    supportsSpacing: false,
     color: (value) => [
       maskPropertiesGradient(),
       maskPropertiesConic(),
@@ -3771,6 +3777,7 @@ export function createUtilities(theme: Theme) {
   })
 
   maskStopUtility('mask-conic-to', {
+    supportsSpacing: false,
     color: (value) => [
       maskPropertiesGradient(),
       maskPropertiesConic(),
