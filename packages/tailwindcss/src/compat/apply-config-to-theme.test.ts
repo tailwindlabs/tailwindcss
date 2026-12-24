@@ -52,6 +52,7 @@ test('config values can be merged into the theme', () => {
           fontFamily: {
             sans: ['Inter', 'system-ui', 'sans-serif'],
             mono: ['Potato Mono', { fontVariationSettings: '"XHGT" 0.7' }],
+            serif: [['Potato Serif', 'serif'], { fontFeatureSettings: '"cv11"' }],
           },
 
           fontSize: {
@@ -117,6 +118,10 @@ test('config values can be merged into the theme', () => {
   expect(theme.resolveWith('mono', ['--font'], ['--font-variation-settings'])).toEqual([
     'Potato Mono',
     { '--font-variation-settings': '"XHGT" 0.7' },
+  ])
+  expect(theme.resolveWith('serif', ['--font'], ['--font-feature-settings'])).toEqual([
+    'Potato Serif, serif',
+    { '--font-feature-settings': '"cv11"' },
   ])
   expect(theme.resolve('sm', ['--text'])).toEqual('0.875rem')
   expect(theme.resolve('base', ['--text'])).toEqual('1rem')
