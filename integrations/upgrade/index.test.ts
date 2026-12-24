@@ -1085,6 +1085,73 @@ test(
 )
 
 test(
+  'migrates a simple postcss setup with quoted plugin names',
+  {
+    timeout: 120_000,
+    fs: {
+      'package.json': json`
+        {
+          "dependencies": {
+            "postcss": "^8",
+            "postcss-cli": "^10",
+            "postcss-import": "^16",
+            "autoprefixer": "^10",
+            "tailwindcss": "^3",
+            "@tailwindcss/upgrade": "workspace:^"
+          }
+        }
+      `,
+      // prettier-ignore
+      'postcss.config.js': js`
+        module.exports = {
+          plugins: {
+            "postcss-import": {},
+            "tailwindcss": {},
+            "autoprefixer": {},
+          },
+        }
+      `,
+      'tailwind.config.js': js`
+        /** @type {import('tailwindcss').Config} */
+        module.exports = {
+          content: ['./src/**/*.{html,js}'],
+        }
+      `,
+      'src/index.html': html`
+        <div class="bg-[--my-red]"></div>
+      `,
+      'src/index.css': css`
+        @tailwind base;
+        @tailwind components;
+        @tailwind utilities;
+      `,
+    },
+  },
+  async ({ exec, fs, expect }) => {
+    await exec('pnpm exec upgrade')
+
+    await fs.expectFileToContain(
+      'postcss.config.js',
+      // prettier-ignore
+      js`
+        module.exports = {
+          plugins: {
+            "@tailwindcss/postcss": {},
+          },
+        }
+      `,
+    )
+
+    let packageJson = JSON.parse(await fs.read('package.json'))
+    expect(packageJson.dependencies).not.toHaveProperty('autoprefixer')
+    expect(packageJson.dependencies).not.toHaveProperty('postcss-import')
+    expect(packageJson.dependencies).toMatchObject({
+      '@tailwindcss/postcss': expect.stringMatching(/^\^4/),
+    })
+  },
+)
+
+test(
   `migrates prefixes even if other files have unprefixed versions of the candidate`,
   {
     fs: {

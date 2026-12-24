@@ -610,6 +610,10 @@ describe('toCss', () => {
     expect(toCss(parse('foo\\.bar'))).toBe('foo\\.bar')
   })
 
+  it('should print a backslash at the end of the input', () => {
+    expect(toCss(parse('.foo\\'))).toBe('.foo\\')
+  })
+
   it('should print :nth-child()', () => {
     // The `An+B` part is printed verbatim, whitespace in the selector list
     // after `of` is normalized

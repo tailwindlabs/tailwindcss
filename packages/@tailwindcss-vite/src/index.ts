@@ -70,6 +70,16 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
   let scannedCandidates = new Map<string, string[]>()
   let builtEnvironments = new Set<string>()
 
+  // Cache of generated CSS per (id, content, options) within a single build,
+  // shared across environments. In multi-environment builds (e.g. SvelteKit
+  // SSR + client) Vite transforms the same CSS files once per environment
+  // with identical inputs, so a later environment can reuse the result of
+  // the first instead of compiling and optimizing the same CSS again.
+  //
+  // Only used for non-watch builds: in watch mode files can change between
+  // rebuilds and `Root.generate` must re-check mtimes on every transform.
+  let generatedBuildCache = new Map<string, { code: string; map: string | { mappings: string } }>()
+
   let isSSR = false
   let shouldOptimize = true
   let minify = true
@@ -259,6 +269,12 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
         if (builtEnvironments.has(env)) {
           builtEnvironments.clear()
           scannedCandidates.clear()
+          generatedBuildCache.clear()
+        }
+        if (builtEnvironments.size === 0) {
+          // First environment of a (possibly new) build in a reused plugin
+          // instance — drop cached results from any previous build.
+          generatedBuildCache.clear()
         }
         builtEnvironments.add(env)
       },
@@ -275,6 +291,26 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
           using I = new Instrumentation()
           DEBUG && I.start('[@tailwindcss/vite] Generate CSS (build)')
 
+          // Workers built during a watched build aren't in watch mode themselves
+          let watching = this.meta.watchMode || !!config!.build.watch
+
+          // In a multi-environment build the same CSS file is transformed once
+          // per environment with identical inputs. Reuse the result of the
+          // first environment instead of compiling and optimizing it again.
+          // The key uses the query-stripped path: environments may transform
+          // the same file under different queries (e.g. `?transform-only`
+          // in a server environment) but the generated CSS is the same.
+          // The key includes the optimize/minify options so a different
+          // configuration never gets a stale result.
+          let cacheKey = watching ? null : [idToPath(id), src, shouldOptimize, minify].join('\0')
+          if (cacheKey) {
+            let cached = generatedBuildCache.get(cacheKey)
+            if (cached) {
+              DEBUG && I.end('[@tailwindcss/vite] Generate CSS (build)')
+              return { ...cached }
+            }
+          }
+
           let roots = rootsByEnv.get(this.environment?.name ?? 'default')
           let root = roots.get(id)
           if (!root) {
@@ -282,8 +318,6 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
             roots.set(id, root)
           }
 
-          // Workers built during a watched build aren't in watch mode themselves
-          let watching = this.meta.watchMode || !!config!.build.watch
           let result = await root.generate(
             src,
             watching ? (file) => this.addWatchFile(file) : null,
@@ -305,10 +339,12 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
             DEBUG && I.end('[@tailwindcss/vite] Optimize CSS')
           }
 
-          return {
+          let output = {
             code: result.code,
             map: result.map ?? { mappings: '' },
           }
+          if (cacheKey) generatedBuildCache.set(cacheKey, output)
+          return output
         },
       },
       closeBundle() {

@@ -1778,6 +1778,26 @@ it('should skip arbitrary properties that start with an uppercase letter', () =>
   expect(run('[Color:red]')).toMatchInlineSnapshot(`[]`)
 })
 
+it.each([
+  ['[-webkit-line-clamp:3]', '-webkit-line-clamp', '3'],
+  ['[-moz-appearance:none]', '-moz-appearance', 'none'],
+  ['[-ms-overflow-style:none]', '-ms-overflow-style', 'none'],
+  ['[--my-var:1px]', '--my-var', '1px'],
+  ['[--MyVar:1px]', '--MyVar', '1px'],
+
+  // A leading `-` can be followed by anything that starts an identifier, e.g.
+  // an uppercase letter, an `_`, an escape or a non-ASCII character.
+  ['[-Webkit-line-clamp:3]', '-Webkit-line-clamp', '3'],
+  ['[-_foo:red]', '-_foo', 'red'],
+  ['[-\\61:red]', '-\\61', 'red'],
+  ['[-éa:red]', '-éa', 'red'],
+])(
+  'should parse arbitrary properties that start with a `-`: %s',
+  (rawCandidate, property, value) => {
+    expect(run(rawCandidate)).toMatchObject([{ kind: 'arbitrary', property, value }])
+  },
+)
+
 it('should skip arbitrary properties that do not have a property and value', () => {
   expect(run('[color]')).toMatchInlineSnapshot(`[]`)
 })
@@ -2209,6 +2229,25 @@ it.each([
   // PostCSS reads `\/*` as a `\` and the start of a comment
   'bg-[\\/*]',
   'bg-[URL(a\\/*b)]',
+
+  // A `\` at the end escapes the `;`, `{` or `}` that comes after it in the CSS
+  'bg-[\\]',
+  'bg-[red\\]',
+  'bg-[url(a.png)\\]',
+  'bg-[\\\\\\]',
+  '[--x:red\\]',
+  '[color\\:red]',
+  'bg-red-500/[50%\\]',
+  'bg-(--x\\)',
+  'bg-red-500/(--x\\)',
+  '[.foo\\]:flex',
+  'data-[a\\]:flex',
+
+  // A leading `-` in an arbitrary property has to start an identifier. E.g.
+  // `new RegExp('[-:T]')` would otherwise generate `-: T;`.
+  '[-:T]',
+  '[-1:red]',
+  '[-.:red]',
 ])('should not parse invalid values: %s', (rawCandidate) => {
   let utilities = new Utilities()
   utilities.static('flex', () => [])
@@ -2256,6 +2295,43 @@ it('should not let a random arbitrary value comment out the CSS after it', async
     }
   }
 })
+
+it('should only parse arbitrary properties with a leading `-` that starts an identifier', async () => {
+  let designSystem = await __unstable__loadDesignSystem('@tailwind utilities', { base: __dirname })
+
+  // Each ASCII character, and a few non-ASCII ones
+  let chars = Array.from({ length: 0x80 }, (_, i) => String.fromCharCode(i))
+  chars.push('é', '·', '×', '😀')
+
+  for (let char of chars) {
+    let candidate = `[-${char}x:red]`
+    let [css] = designSystem.candidatesToCss([candidate])
+
+    // A `-` starts an identifier when another `-`, a letter, an `_`, an escape
+    // or a non-ASCII character follows it.
+    //
+    // See: https://www.w3.org/TR/css-syntax-3/#would-start-an-identifier
+    let startsIdentifier = /^[a-zA-Z_\\-]$/.test(char) || char.charCodeAt(0) >= 0x80
+    expect(Boolean(css), JSON.stringify(candidate)).toBe(startsIdentifier)
+    if (!css) continue
+
+    // Lightning CSS throws on a declaration with an invalid property name
+    expect(
+      () => transform({ filename: 'input.css', code: Buffer.from(css), minify: true }),
+      JSON.stringify(candidate),
+    ).not.toThrow()
+  }
+})
+
+it.each(['bg-[red\\\\]', 'bg-[\\\\]', 'bg-[red\\_]', '[--x:red\\\\]'])(
+  'should parse a value that ends with an escaped `\\` or `_`: %s',
+  (rawCandidate) => {
+    let utilities = new Utilities()
+    utilities.functional('bg', () => [])
+
+    expect(run(rawCandidate, { utilities })).not.toEqual([])
+  },
+)
 
 it('should parse a function name with an escaped `_`', () => {
   let utilities = new Utilities()
