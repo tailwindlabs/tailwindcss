@@ -1330,6 +1330,11 @@ describe.each([['default'], ['with-variant'], ['important'], ['prefix']])('%s', 
         `${fontSize} ${lineHeight}`.padEnd(40, ' '),
         `${fontSizeExpected} ${lineHeightExpected}`,
       ]),
+      ['text-xs [line-height:1]', 'text-xs/none'],
+      ['text-xs [line-height:1.1]', 'text-xs/[1.1]'],
+      ['text-xs [line-height:18.5px]', 'text-xs/[18.5px]'],
+      ['text-[15px] [line-height:1]', 'text-[15px]/none'],
+      ['[font-size:15px] [line-height:1.625]', 'text-[15px]/relaxed'],
       ['text-xs leading-none', 'text-xs leading-none'],
       ['text-xs leading-[1]', 'text-xs leading-none'],
       ['text-xs leading-[1.1]', 'text-xs leading-[1.1]'],
@@ -1732,6 +1737,45 @@ describe('regressions', () => {
         for (let target of targets) {
           expect(fresh.canonicalizeCandidates(target, options)).toEqual(target)
           expect(warm.canonicalizeCandidates(target, options)).toEqual(target)
+        }
+      },
+    )
+
+    // https://github.com/tailwindlabs/tailwindcss/issues/20602
+    test(
+      'collapsing `text-*` and `[line-height:*]` is not affected by previous calls',
+      { timeout },
+      async () => {
+        let options: CanonicalizeOptions = {
+          collapse: true,
+          logicalToPhysical: true,
+          rem: 16,
+        }
+
+        let cases: [string[], string[]][] = [
+          [['text-xs', '[line-height:1]'], ['text-xs/none']],
+          [['text-xs', '[line-height:1.1]'], ['text-xs/[1.1]']],
+          [['text-xs', '[line-height:18.5px]'], ['text-xs/[18.5px]']],
+          [['text-[15px]', '[line-height:1]'], ['text-[15px]/none']],
+          [['[font-size:15px]', '[line-height:1.625]'], ['text-[15px]/relaxed']],
+        ]
+
+        for (let [target, expected] of cases) {
+          // A fresh design system, which never saw the collapsed utility
+          let fresh = await designSystems.get(__dirname).get(css`
+            @import 'tailwindcss';
+            /* ${randomUUID()} */
+          `)
+
+          // A design system that already saw the collapsed utility
+          let warm = await designSystems.get(__dirname).get(css`
+            @import 'tailwindcss';
+            /* ${randomUUID()} */
+          `)
+          warm.canonicalizeCandidates([...expected, 'flex'], options)
+
+          expect(fresh.canonicalizeCandidates(target, options)).toEqual(expected)
+          expect(warm.canonicalizeCandidates(target, options)).toEqual(expected)
         }
       },
     )

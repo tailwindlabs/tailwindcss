@@ -300,50 +300,65 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
     // `TW_VARIABLE_PROPERTIES`.
     if (candidatePropertiesValues.some((x) => x.has('line-height'))) {
       let fontSizeNames = designSystem.theme.keysInNamespaces(['--text'])
-      if (fontSizeNames.length > 0) {
-        let interestingLineHeights = new Set<string | number>()
-        let seenLineHeights = new Set<string>()
-        for (let pairs of candidatePropertiesValues) {
-          if (!pairs.has('line-height')) continue
 
-          for (let lineHeight of pairs.get('line-height')) {
-            if (seenLineHeights.has(lineHeight)) continue
-            seenLineHeights.add(lineHeight)
+      let leadingNamesByValue = new DefaultMap((_value: string) => [] as string[])
+      for (let name of designSystem.theme.keysInNamespaces(['--leading'])) {
+        let value = designSystem.theme.resolveValue(name, ['--leading'])
+        if (value !== null) {
+          leadingNamesByValue.get(value).push(name)
+        }
+      }
 
-            let bareValue = designSystem.storage[SPACING_KEY]?.get(lineHeight) ?? null
-            if (bareValue !== null) {
-              if (isValidSpacingMultiplier(bareValue)) {
-                interestingLineHeights.add(bareValue)
+      // The modifiers that could represent the line-heights that are present,
+      // most preferred first. E.g.: `1` → `none`, `1.625` → `relaxed`,
+      // `28px` → `7`, and anything else as an arbitrary value. Without
+      // pre-computing these, whether `text-xs [line-height:1]` collapses to
+      // `text-xs/none` depends on whether an earlier call happened to compute
+      // `text-xs/none` already.
+      let modifiers = new Set<string>()
+      let seenLineHeights = new Set<string>()
+      for (let pairs of candidatePropertiesValues) {
+        if (!pairs.has('line-height')) continue
 
-                for (let name of fontSizeNames) {
-                  computeUtilitiesPropertiesLookup.get(`text-${name}/${bareValue}`)
-                }
-              } else {
-                interestingLineHeights.add(lineHeight)
+        for (let lineHeight of pairs.get('line-height')) {
+          if (seenLineHeights.has(lineHeight)) continue
+          seenLineHeights.add(lineHeight)
 
-                for (let name of fontSizeNames) {
-                  computeUtilitiesPropertiesLookup.get(`text-${name}/[${lineHeight}]`)
-                }
-              }
-            }
+          // `none` is a shorthand for a line-height of `1`, it is not a
+          // `--leading-*` theme value.
+          if (lineHeight === '1') {
+            modifiers.add('none')
+          }
+
+          for (let name of leadingNamesByValue.get(lineHeight)) {
+            modifiers.add(name)
+          }
+
+          let bareValue = designSystem.storage[SPACING_KEY]?.get(lineHeight) ?? null
+          if (bareValue !== null && isValidSpacingMultiplier(bareValue)) {
+            modifiers.add(`${bareValue}`)
+          } else {
+            modifiers.add(`[${lineHeight}]`)
           }
         }
+      }
 
-        let seenFontSizes = new Set<string>()
-        for (let pairs of candidatePropertiesValues) {
-          if (!pairs.has('font-size')) continue
+      for (let modifier of modifiers) {
+        for (let name of fontSizeNames) {
+          computeUtilitiesPropertiesLookup.get(`text-${name}/${modifier}`)
+        }
+      }
 
-          for (let fontSize of pairs.get('font-size')) {
-            if (seenFontSizes.has(fontSize)) continue
-            seenFontSizes.add(fontSize)
+      let seenFontSizes = new Set<string>()
+      for (let pairs of candidatePropertiesValues) {
+        if (!pairs.has('font-size')) continue
 
-            for (let lineHeight of interestingLineHeights) {
-              if (isValidSpacingMultiplier(lineHeight)) {
-                computeUtilitiesPropertiesLookup.get(`text-[${fontSize}]/${lineHeight}`)
-              } else {
-                computeUtilitiesPropertiesLookup.get(`text-[${fontSize}]/[${lineHeight}]`)
-              }
-            }
+        for (let fontSize of pairs.get('font-size')) {
+          if (seenFontSizes.has(fontSize)) continue
+          seenFontSizes.add(fontSize)
+
+          for (let modifier of modifiers) {
+            computeUtilitiesPropertiesLookup.get(`text-[${fontSize}]/${modifier}`)
           }
         }
       }
