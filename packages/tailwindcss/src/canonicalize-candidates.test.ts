@@ -1670,6 +1670,44 @@ describe('regressions', () => {
       ).toEqual(['underline', 'text-sm', 'size-4'])
     })
 
+    test.each([
+      // `px-0` sits between `p-2` and `pr-2`
+      ['p-2 px-0 pr-2', 'p-2 px-0 pr-2'],
+      ['m-0 mx-4 mr-0', 'm-0 mx-4 mr-0'],
+      ['inset-0 inset-x-4 left-0', 'inset-0 inset-x-4 left-0'],
+      ['border-2 border-x-0 border-l-2', 'border-2 border-x-0 border-l-2'],
+
+      // The end can be the right side
+      ['m-2 me-4 mr-2', 'm-2 me-4 mr-2'],
+      ['rounded-lg rounded-se-none rounded-tr-lg', 'rounded-lg rounded-se-none rounded-tr-lg'],
+
+      ['overflow-auto overflow-x-hidden overflow-y-auto', 'overflow-x-hidden overflow-auto'],
+
+      // Safe to collapse
+      ['p-2 pr-2', 'p-2'],
+      ['p-2 px-2 pr-2', 'p-2'],
+      ['p-0 pt-2 pb-2', 'p-0 py-2'],
+      ['px-4 pl-4 pr-2', 'px-4 pr-2'],
+      ['p-2 mx-0 pr-2', 'mx-0 p-2'],
+    ])(
+      'collapsing keeps the order of the other utilities: %s → %s',
+      { timeout },
+      async (input, expected) => {
+        let designSystem = await designSystems.get(__dirname).get(css`
+          @import 'tailwindcss';
+        `)
+        let options: CanonicalizeOptions = {
+          collapse: true,
+          logicalToPhysical: true,
+          rem: 16,
+        }
+
+        expect(designSystem.canonicalizeCandidates(input.split(' '), options).sort()).toEqual(
+          expected.split(' ').sort(),
+        )
+      },
+    )
+
     test('collapse canonicalization is not affected by previous calls', { timeout }, async () => {
       let designSystem = await designSystems.get(__dirname).get(css`
         @import 'tailwindcss';
