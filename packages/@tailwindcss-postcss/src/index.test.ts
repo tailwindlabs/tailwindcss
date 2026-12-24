@@ -1,5 +1,16 @@
 import dedent from 'dedent'
-import { mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  unlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'path'
 import postcss from 'postcss'
@@ -574,6 +585,77 @@ describe('files that a full rebuild finds for the first time', () => {
     expect(failed.warnings().length).toBeGreaterThan(0)
     expect(dependencies(failed)).toEqual(['buttons.css'])
   })
+})
+
+test('reports a package stylesheet through the symlink as a dependency', async () => {
+  // `pnpm` reaches a package through a symlink, while enhanced-resolve reports
+  // the real path. When a package is upgraded, pnpm repoints the symlink and
+  // keeps the old real directory for a while, so a bundler caching the real
+  // path never sees the package change. The stylesheet therefore has to be
+  // reported through the symlink as well.
+  let dir = await realpath(await mkdtemp(path.join(tmpdir(), 'tw-postcss-symlink')))
+  let link = path.join(dir, 'node_modules', 'dep-css')
+  // Junctions can be created without additional privileges on Windows.
+  let linkType = process.platform === 'win32' ? 'junction' : 'dir'
+
+  async function writePackage(version: string, color: string, mtime: Date) {
+    let pkgDir = path.join(dir, 'vendor', version, 'dep-css')
+    await mkdir(pkgDir, { recursive: true })
+    let cssFile = path.join(pkgDir, 'index.css')
+    await writeFile(cssFile, `.marker { color: ${color}; }`)
+    await writeFile(
+      path.join(pkgDir, 'package.json'),
+      JSON.stringify({ name: 'dep-css', style: 'index.css' }),
+    )
+    // Give the two versions distinct mtimes, so a stat through the symlink
+    // changes when the symlink is repointed.
+    await utimes(cssFile, mtime, mtime)
+  }
+
+  await writePackage('v1', 'red', new Date(1_000_000))
+  await writePackage('v2', 'blue', new Date(2_000_000))
+  await mkdir(path.join(dir, 'node_modules'), { recursive: true })
+  await symlink(path.join(dir, 'vendor', 'v1', 'dep-css'), link, linkType)
+
+  let from = path.join(dir, 'index.css')
+  let input = `@import "dep-css";\n@tailwind utilities;`
+  await writeFile(from, input)
+
+  let processor = postcss([tailwindcss({ base: dir, optimize: false })])
+  let result = await processor.process(input, { from })
+
+  expect(result.css).toContain('color: red')
+
+  let files = result.messages.flatMap((message) =>
+    message.type === 'dependency' ? [message.file] : [],
+  )
+  let realPath = path.join(dir, 'vendor', 'v1', 'dep-css', 'index.css')
+  let symlinkPath = path.join(dir, 'node_modules', 'dep-css', 'index.css')
+
+  expect(files).toContain(realPath)
+  expect(files).toContain(symlinkPath)
+
+  // Simulate a bundler that keeps its persistent cache and only runs PostCSS
+  // again when one of the reported dependency files changed.
+  let mtimes = new Map<string, number>()
+  for (let file of files) {
+    mtimes.set(file, (await stat(file)).mtimeMs)
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  await unlink(link)
+  await symlink(path.join(dir, 'vendor', 'v2', 'dep-css'), link, linkType)
+
+  let changed: string[] = []
+  for (let file of files) {
+    if ((await stat(file)).mtimeMs !== mtimes.get(file)) changed.push(file)
+  }
+
+  // The real path still exists unchanged, so the path through the symlink is
+  // what tells the bundler that this import now resolves somewhere else.
+  expect(changed).toEqual([symlinkPath])
+
+  await rm(dir, { recursive: true, force: true })
 })
 
 describe('error recovery', () => {
