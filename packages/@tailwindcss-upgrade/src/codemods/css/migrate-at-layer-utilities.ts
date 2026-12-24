@@ -1,5 +1,6 @@
 import { type AtRule, type Comment, type Container, type Plugin, type Rule } from 'postcss'
 import SelectorParser from 'postcss-selector-parser'
+import { isValidStaticUtilityName } from '../../../../tailwindcss/src/utilities'
 import { segment } from '../../../../tailwindcss/src/utils/segment'
 import { Stylesheet } from '../../stylesheet'
 import * as version from '../../utils/version'
@@ -54,7 +55,8 @@ export function migrateAtLayerUtilities(stylesheet: Stylesheet): Plugin {
               return WalkAction.Skip
             }
 
-            if (selectorNode.type === 'class') {
+            // Ignore classes that can't be an `@utility`, e.g. `.ProseMirror`
+            if (selectorNode.type === 'class' && isValidStaticUtilityName(selectorNode.value)) {
               classes.add(selectorNode.value)
             }
           })
@@ -64,8 +66,9 @@ export function migrateAtLayerUtilities(stylesheet: Stylesheet): Plugin {
       return WalkAction.Skip
     })
 
-    // Remove all the nodes from the default `@layer utilities` that we know
-    // should be turned into `@utility` at-rules.
+    // Remove all the selectors from the default `@layer utilities` that we know
+    // should be turned into `@utility` at-rules. Other selectors in the same
+    // list have to stay, e.g. `.ProseMirror` in `.foo, .ProseMirror`.
     walk(defaultsAtRule, (node) => {
       if (node.type !== 'rule') return
 
@@ -77,14 +80,21 @@ export function migrateAtLayerUtilities(stylesheet: Stylesheet): Plugin {
               return WalkAction.Skip
             }
 
-            // Remove the node if the class is in the list
+            // Remove the selector if the class is in the list
             if (selectorNode.type === 'class' && classes.has(selectorNode.value)) {
-              node.remove()
+              selector.remove()
               return WalkAction.Stop
             }
           })
         })
+
+        if (selectors.length === 0) node.remove()
       }).processSync(node, { updateSelector: true })
+
+      // Removing the first selector leaves the whitespace of the next one
+      node.selector = node.selector.trimStart()
+
+      return WalkAction.Skip
     })
 
     // Upgrade every Rule in `@layer utilities` to an `@utility` at-rule.
