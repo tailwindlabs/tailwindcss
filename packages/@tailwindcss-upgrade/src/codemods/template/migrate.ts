@@ -15,6 +15,7 @@ import { isSafeMigration } from './is-safe-migration'
 import { migrateAutomaticVarInjection } from './migrate-automatic-var-injection'
 import { migrateCamelcaseInNamedValue } from './migrate-camelcase-in-named-value'
 import { migrateCanonicalizeCandidate } from './migrate-canonicalize-candidate'
+import { migrateCustomGradients } from './migrate-custom-gradients'
 import { migrateEmptyArbitraryValues } from './migrate-handle-empty-arbitrary-values'
 import { migrateLegacyArbitraryValues } from './migrate-legacy-arbitrary-values'
 import { migrateLegacyClasses } from './migrate-legacy-classes'
@@ -36,6 +37,7 @@ export const DEFAULT_MIGRATIONS: Migration[] = [
   migrateCanonicalizeCandidate,
   migrateSimpleLegacyClasses,
   migrateCamelcaseInNamedValue,
+  migrateCustomGradients, // Has to happen after theme keys are converted to kebab-case
   migrateLegacyClasses,
   migrateMaxWidthScreen,
   migrateVariantOrder, // Has to happen before migrations that modify variants
