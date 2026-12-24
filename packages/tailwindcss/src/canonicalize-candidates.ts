@@ -502,6 +502,55 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
     let result = new Set<string>(candidates)
     let drop = new Set<string>()
 
+    // A replacement can have another position in the CSS than the candidates it
+    // replaces. This is not safe when one of the remaining candidates sets the
+    // same property to another value, and sits between those positions.
+    //
+    // E.g.: `pr-2` is redundant in `p-2 pr-2`, but not in `p-2 px-0 pr-2`.
+    function keepsOrder(combo: string[], replacement: string) {
+      let replacementProperties = computeUtilitiesPropertiesLookup.get(replacement)
+      let conflicts: [candidate: string, property: string][] = []
+      for (let candidate of result) {
+        if (candidate === replacement || drop.has(candidate) || combo.includes(candidate)) continue
+
+        for (let [property, values] of computeUtilitiesPropertiesLookup.get(candidate)) {
+          for (let other of OVERLAPPING_PROPERTIES.get(property)) {
+            if (!replacementProperties.has(other)) continue
+            let otherValues = replacementProperties.get(other)
+            if (values.size === 1 && otherValues.size === 1) {
+              let [value] = values
+              if (otherValues.has(value)) continue
+            }
+            conflicts.push([candidate, other])
+          }
+        }
+      }
+      if (conflicts.length === 0) return true
+
+      let order: Map<string, bigint | null>
+      try {
+        order = new Map(
+          designSystem.getClassOrder([
+            ...new Set([...combo, replacement, ...conflicts.map(([candidate]) => candidate)]),
+          ]),
+        )
+      } catch {
+        return false
+      }
+
+      return conflicts.every(([candidate, property]) => {
+        let position = order.get(candidate) ?? null
+        let [winner] = combo
+          .filter((other) => computeUtilitiesPropertiesLookup.get(other).has(property))
+          .map((other) => order.get(other) ?? null)
+          .sort((a, z) => compareOrder(z, a))
+        return (
+          compareOrder(position, winner ?? null) ===
+          compareOrder(position, order.get(replacement) ?? null)
+        )
+      })
+    }
+
     for (let idxs of uniqueCombinations.values()) {
       for (let combo of combinations(idxs)) {
         if (combo.some((idx) => drop.has(candidates[idx]))) continue // Skip already dropped items
@@ -545,6 +594,15 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
             continue // Not a safe replacement
           }
 
+          if (
+            !keepsOrder(
+              combo.map((idx) => candidates[idx]),
+              replacement,
+            )
+          ) {
+            continue // Not a safe replacement
+          }
+
           // Use the replacement
           result.add(replacement)
 
@@ -568,6 +626,55 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
     return Array.from(result)
   }
 }
+
+const LOGICAL_SIDES: [logical: RegExp, physical: RegExp, logical: string[], physical: string[]][] =
+  [
+    [/inline-(start|end)/, /left|right/, ['inline-start', 'inline-end'], ['left', 'right']],
+    [/block-(start|end)/, /top|bottom/, ['block-start', 'block-end'], ['top', 'bottom']],
+  ]
+const LOGICAL_CORNER = /^border-(start|end)-(start|end)-radius$/
+const PHYSICAL_CORNER = /^border-(top|bottom)-(left|right)-radius$/
+
+// The property itself, and the properties that can set the same side or corner.
+// Which one that is depends on the writing direction.
+//
+// E.g.: `padding-inline-end` → `padding-left`, `padding-right`
+const OVERLAPPING_PROPERTIES = new DefaultMap((property: string): string[] => {
+  if (LOGICAL_CORNER.test(property)) {
+    return [
+      property,
+      'border-top-left-radius',
+      'border-top-right-radius',
+      'border-bottom-left-radius',
+      'border-bottom-right-radius',
+    ]
+  }
+
+  if (PHYSICAL_CORNER.test(property)) {
+    return [
+      property,
+      'border-start-start-radius',
+      'border-start-end-radius',
+      'border-end-start-radius',
+      'border-end-end-radius',
+    ]
+  }
+
+  // `inset-inline-start` → `left`
+  let name = property.replace(/^inset-/, '')
+  let toProperty = (name: string) => (/^(inline|block)-/.test(name) ? `inset-${name}` : name)
+
+  for (let [logical, physical, logicalSides, physicalSides] of LOGICAL_SIDES) {
+    if (logical.test(name)) {
+      return [property, ...physicalSides.map((side) => name.replace(logical, side))]
+    }
+    if (physical.test(name)) {
+      return [property, ...logicalSides.map((side) => toProperty(name.replace(physical, side)))]
+    }
+  }
+
+  return [property]
+})
 
 // Whether a replacement uses the same theme variables as the candidates it
 // replaces, for each declaration of their (equal) signatures. A declaration
