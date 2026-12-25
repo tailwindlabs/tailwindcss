@@ -80,34 +80,35 @@ export function constantFoldDeclarationAst(
         let lhs = lhsNode.kind === 'word' ? dimensions.get(lhsNode.value) : null
         let rhs = rhsNode.kind === 'word' ? dimensions.get(rhsNode.value) : null
 
-        // Nullify entire expression when multiplying by `0`, e.g.: `calc(0 * 100vw)` -> `0`
+        // Fold multiplications by zero. The result keeps the unit of the other
+        // side, because `0` is only a valid replacement for a `<length>`, and
+        // only when it's not used inside of another function.
         //
-        // TODO: Ensure it's safe to do so based on the data types?
-        if (
-          operator === '*' &&
-          ((lhs?.[0] === 0 && lhs?.[1] === null) || // 0 * something
-            (rhs?.[0] === 0 && rhs?.[1] === null)) // something * 0
-        ) {
-          folded = true
-          return WalkAction.ReplaceSkip(ValueParser.word('0'))
-        }
+        // E.g.:
+        // - `calc(0 * 100vw)`               → `0`
+        // - `calc(0 * 100ms)`               → `0ms`
+        // - `calc(0 * 100%)`                → `0%`
+        // - `calc(1rem + calc(0 * 100vw))`  → `calc(1rem + 0vw)`
+        if (operator === '*' && (lhs?.[0] === 0 || rhs?.[0] === 0)) {
+          let isNested = ctx.parent?.kind === 'function'
 
-        // Fold `0<unit> * something-without-unit` to just `0<unit>`, inside of a function such as `calc(…)`
-        if (operator === '*' && lhs?.[0] === 0 && lhs?.[1] !== null && rhs?.[1] === null) {
-          folded = true
-          if (ctx.parent?.kind === 'function') {
-            return WalkAction.ReplaceSkip(ValueParser.word(`0${lhs[1]}`))
-          } else {
-            return WalkAction.ReplaceSkip(ValueParser.word('0'))
+          if (lhs !== null && rhs !== null) {
+            // At least one side must be unitless, otherwise it's invalid
+            if (lhs[1] === null || rhs[1] === null) {
+              let zero = `0${lhs[1] ?? rhs[1] ?? ''}`
+
+              folded = true
+              return WalkAction.ReplaceSkip(
+                ValueParser.word(!isNested && isLength(zero) ? '0' : zero),
+              )
+            }
           }
-        }
 
-        // Fold `something-without-unit * 0<unit>` to just `0<unit>`, inside of a function such as `calc(…)`
-        if (operator === '*' && rhs?.[0] === 0 && rhs?.[1] !== null && lhs?.[1] === null) {
-          folded = true
-          if (ctx.parent?.kind === 'function') {
-            return WalkAction.ReplaceSkip(ValueParser.word(`0${rhs[1]}`))
-          } else {
+          // We don't know the unit of the other side, e.g.: `calc(0 * var(--foo))`.
+          // Inside of another function we can't drop it, because the function
+          // could become invalid, e.g.: `calc(1rem + calc(0 * var(--foo)))`.
+          else if (!isNested && (lhs ?? rhs)?.[1] === null) {
+            folded = true
             return WalkAction.ReplaceSkip(ValueParser.word('0'))
           }
         }
