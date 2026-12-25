@@ -287,6 +287,86 @@ describe('findStaticPlugins', () => {
     ).toEqual(null)
   })
 
+  test.each([
+    ['an object', `{ bar: 2 }`],
+    ['a variable', `something`],
+    ['a negative number', `-1`],
+    ['a hexadecimal number', `0xff`],
+    ['a number with separators', `1_000`],
+    ['an empty string', `''`],
+    ['an escaped string', `'it\\'s'`],
+    ['an empty array', `[]`],
+    ['an array with an object', `['a', { b: 1 }]`],
+    ['an array with a variable', `['a', something]`],
+    ['an array with an interpolated string', '[`a${something}`]'],
+  ])('bails when only some plugin options can be migrated: %s', (_, value) => {
+    expect(
+      findStaticPlugins(js`
+        import plugin from './plugin'
+
+        export default {
+          plugins: [
+            plugin({ foo: 'bar', baz: ${value} }),
+          ]
+        }
+      `),
+    ).toEqual(null)
+  })
+
+  test.each([
+    ['a shorthand property', `{ foo: 'bar', baz }`],
+    ['a spread', `{ foo: 'bar', ...options }`],
+    ['a method', `{ foo: 'bar', baz() {} }`],
+    ['a computed key', `{ foo: 'bar', [baz]: 1 }`],
+    ['a second argument', `{ foo: 'bar' }, { baz: 1 }`],
+  ])('bails when only some plugin options can be migrated: %s', (_, args) => {
+    expect(
+      findStaticPlugins(js`
+        import plugin from './plugin'
+
+        export default {
+          plugins: [
+            plugin(${args}),
+          ]
+        }
+      `),
+    ).toEqual(null)
+  })
+
+  test.each([
+    ['an object', `{ baz: { qux: 1 } }`],
+    ['an empty array', `{ baz: [] }`],
+    ['a string', `'foo'`],
+  ])('bails when the options of a required plugin can not be migrated: %s', (_, args) => {
+    expect(
+      findStaticPlugins(js`
+        export default {
+          plugins: [
+            require('./plugin')(${args}),
+          ]
+        }
+      `),
+    ).toEqual(null)
+  })
+
+  test('can extract plugin options next to comments', () => {
+    expect(
+      findStaticPlugins(js`
+        import plugin from './plugin'
+
+        export default {
+          plugins: [
+            plugin({
+              // A comment
+              foo: 'bar',
+              baz: ['a', /* another comment */ 'b'],
+            }),
+          ]
+        }
+      `),
+    ).toEqual([['./plugin', { foo: 'bar', baz: ['a', 'b'] }]])
+  })
+
   test('returns no plugins if none are exported', () => {
     expect(
       findStaticPlugins(js`

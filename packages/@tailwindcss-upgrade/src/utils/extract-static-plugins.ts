@@ -168,6 +168,10 @@ export function findStaticPlugins(source: string): [string, null | StaticPluginO
               plugins.push([pluginDefinition.children[1].text, null])
               break
             case 'call_expression':
+              // The query only matches the options it can migrate, so ensure that
+              // we don't silently drop the other ones.
+              if (!hasStaticOptions(pluginDefinition)) return null
+
               let matches = PLUGIN_CALL_OPTIONS_QUERY.matches(pluginDefinition)
               if (matches.length === 0) return null
 
@@ -367,6 +371,56 @@ export function extractStaticImportMap(source: string) {
   }
 
   return imports
+}
+
+// Verify that every option passed to a plugin is an exact, static value that can
+// be represented in CSS.
+//
+// E.g.: `plugin({ foo: 'bar', baz: { qux: 1 } })` should not be migrated because
+//       `baz` is an object.
+function hasStaticOptions(pluginCall: Parser.SyntaxNode): boolean {
+  let args = pluginCall.childForFieldName('arguments')
+  let options = args ? withoutComments(args.namedChildren) : []
+
+  // `plugin()`
+  if (options.length === 0) return true
+  if (options.length > 1) return false
+
+  // `require('plugin')`
+  if (pluginCall.childForFieldName('function')?.text === 'require') {
+    return options[0].type === 'string'
+  }
+
+  if (options[0].type !== 'object') return false
+
+  return withoutComments(options[0].namedChildren).every((option) => {
+    let key = option.childForFieldName('key')
+    let value = option.childForFieldName('value')
+    if (!key || !value) return false
+    if (key.type !== 'property_identifier' && !isStaticString(key)) return false
+
+    if (value.type !== 'array') return isStaticValue(value)
+
+    let items = withoutComments(value.namedChildren)
+    return items.length > 0 && items.every(isStaticValue)
+  })
+}
+
+function isStaticValue(node: Parser.SyntaxNode): boolean {
+  // `parseFloat` can't read number literals such as `0xff` or `1_000`
+  if (node.type === 'number') return Number(node.text) === parseFloat(node.text)
+  return ['true', 'false', 'null'].includes(node.type) || isStaticString(node)
+}
+
+// Strings with escape sequences or interpolations have more than one child, and
+// empty strings have none.
+function isStaticString(node: Parser.SyntaxNode): boolean {
+  if (node.type !== 'string' && node.type !== 'template_string') return false
+  return node.namedChildren.length === 1 && node.namedChildren[0].type === 'string_fragment'
+}
+
+function withoutComments(nodes: Parser.SyntaxNode[]) {
+  return nodes.filter((node) => node.type !== 'comment')
 }
 
 function extractValue(capture: { name: string; node: { text: string } }) {
