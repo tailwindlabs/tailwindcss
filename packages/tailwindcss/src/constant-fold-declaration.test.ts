@@ -105,6 +105,21 @@ it.each([
   ['calc(calc(0px * -1) + 1rem)', 'calc(0px + 1rem)'],
   ['calc(calc(-1 * 0px) + 1rem)', 'calc(0px + 1rem)'],
 
+  ['calc(calc(0 * 1px) + 1rem)', 'calc(0px + 1rem)'],
+  ['calc(calc(1px * 0) + 1rem)', 'calc(0px + 1rem)'],
+  ['calc(100% - (0 * 1rem))', 'calc(100% - 0rem)'],
+  ['max(1px, calc(0 * 1rem))', 'max(1px, 0rem)'],
+
+  // Multiplying by `0` keeps units that are not a `<length>`
+  ['calc(0 * 100ms)', '0s'],
+  ['calc(100ms * 0)', '0s'],
+  ['calc(0ms * 2)', '0s'],
+  ['calc(2 * 0ms)', '0s'],
+  ['calc(0 * 45deg)', '0deg'],
+  ['calc(0 * 100%)', '0%'],
+  ['calc(0% * 2)', '0%'],
+  ['calc(0 * 1fr)', '0fr'],
+
   // Non-foldable units
   ['0deg', '0deg'],
   ['0rad', '0deg'],
@@ -122,6 +137,14 @@ it.each([
   ['-0.0s', '0s'],
 ])('should not fold non-foldable units to `0`. Constant fold `%s` into `%s`', (input, expected) => {
   expect(constantFoldDeclaration(input)).toBe(expected)
+})
+
+it.each([
+  ['calc(1rem + calc(0 * var(--foo)))'],
+  ['calc(100% - (var(--foo) * 0))'],
+  ['max(1px, calc(0 * var(--foo)))'],
+])('should not fold a nested multiplication by `0` when the unit is unknown `%s`', (input) => {
+  expect(constantFoldDeclaration(input)).toBe(input)
 })
 
 it('should not constant fold when dividing by `0`', () => {

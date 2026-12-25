@@ -953,6 +953,14 @@ describe.each([['default'], ['with-variant'], ['important'], ['prefix']])('%s', 
 
       // Not a length-unit, can't safely constant fold
       ['[margin:0%]', 'm-[0%]'],
+      ['h-[calc(0*100%)]', 'h-[0%]'],
+      ['delay-[calc(0*100ms)]', 'delay-[0ms]'],
+      ['duration-[calc(1s*0)]', 'duration-[0s]'],
+      ['skew-x-[calc(0*45deg)]', 'skew-x-0'],
+
+      // Keep the unit of a multiplication by `0` inside of another function
+      ['w-[calc(100%-(0*1px))]', 'w-[calc(100%-0px)]'],
+      ['w-[calc(0*1rem)]', 'w-0'],
 
       // Only 50-200% (inclusive) are valid:
       // https://developer.mozilla.org/en-US/docs/Web/CSS/font-stretch#percentage
