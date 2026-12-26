@@ -298,6 +298,14 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
     // E.g.: `text-sm [line-height:28px]` → `text-sm/7`. This doesn't apply to
     // `leading-*`, because it also sets `--tw-leading`. See
     // `TW_VARIABLE_PROPERTIES`.
+    // The `text-*` utilities pre-computed below, ranked by how preferred
+    // their line-height modifier is. Equivalent spellings may already be
+    // indexed from an earlier call (e.g.: `text-xs/[1]`), and the index
+    // keeps insertion order, so replacements are sorted by this rank to
+    // pick the preferred spelling (e.g.: `text-xs/none`) regardless of
+    // which spelling an earlier call happened to compute first.
+    let preferredReplacements = new Map<string, number>()
+
     if (candidatePropertiesValues.some((x) => x.has('line-height'))) {
       let fontSizeNames = designSystem.theme.keysInNamespaces(['--text'])
 
@@ -345,7 +353,11 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
 
       for (let modifier of modifiers) {
         for (let name of fontSizeNames) {
-          computeUtilitiesPropertiesLookup.get(`text-${name}/${modifier}`)
+          let utility = `text-${name}/${modifier}`
+          if (!preferredReplacements.has(`${prefix}${utility}`)) {
+            preferredReplacements.set(`${prefix}${utility}`, preferredReplacements.size)
+          }
+          computeUtilitiesPropertiesLookup.get(utility)
         }
       }
 
@@ -358,7 +370,11 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
           seenFontSizes.add(fontSize)
 
           for (let modifier of modifiers) {
-            computeUtilitiesPropertiesLookup.get(`text-[${fontSize}]/${modifier}`)
+            let utility = `text-[${fontSize}]/${modifier}`
+            if (!preferredReplacements.has(`${prefix}${utility}`)) {
+              preferredReplacements.set(`${prefix}${utility}`, preferredReplacements.size)
+            }
+            computeUtilitiesPropertiesLookup.get(utility)
           }
         }
       }
@@ -543,7 +559,15 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
             .map((idx) => candidates[idx])
             .sort((a, z) => compareOrder(classOrder.get(z) ?? null, classOrder.get(a) ?? null)),
         )
-        for (let replacement of potentialReplacements) replacements.add(replacement)
+        // Try preferred spellings first, independent of the order in which
+        // equivalent utilities were indexed by earlier calls. Replacements
+        // without a rank keep their existing relative order.
+        let orderedReplacements = Array.from(potentialReplacements).sort(
+          (a, z) =>
+            (preferredReplacements.get(a) ?? preferredReplacements.size) -
+            (preferredReplacements.get(z) ?? preferredReplacements.size),
+        )
+        for (let replacement of orderedReplacements) replacements.add(replacement)
 
         for (let replacement of replacements) {
           let signature =
