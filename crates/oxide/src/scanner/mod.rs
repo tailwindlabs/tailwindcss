@@ -1,10 +1,12 @@
 pub mod auto_source_detection;
+mod cache;
 pub mod detect_sources;
 pub mod init_tracing;
 pub mod sources;
 
 use crate::extractor::{Extracted, Extractor};
 use crate::glob::optimize_patterns;
+use crate::scanner::cache::{FileMeta, LoadedCache, SaveEntry};
 use crate::scanner::detect_sources::resolve_globs;
 use crate::scanner::sources::{
     public_source_entries_to_private_source_entries, PublicSourceEntry, SourceEntry, Sources,
@@ -72,20 +74,31 @@ pub struct Scanner {
     /// All directories, sub-directories, etc… we saw during source detection
     dirs: FxHashSet<PathBuf>,
 
+    /// Directories in `dirs` whose path itself is a symlink
+    symlink_dirs: FxHashSet<PathBuf>,
+
+    /// Directories skipped during the last walk (used by `resolve_globs` without re-walking disk)
+    skipped_dirs: Vec<PathBuf>,
+
+    /// Shared buffer populated by `WalkBuilder::on_skip` during a walk
+    walk_skipped_dirs: Arc<Mutex<Vec<PathBuf>>>,
+
     /// All generated globs, used for setting up watchers
     globs: Option<Vec<GlobEntry>>,
 
     /// Track unique set of candidates
     candidates: FxHashSet<String>,
 
-    /// Track mtimes for files so incremental scans can skip unchanged files.
-    mtimes: FxHashMap<PathBuf, SystemTime>,
+    /// Track file metadata so incremental scans can skip unchanged files.
+    mtimes: FxHashMap<PathBuf, FileMeta>,
 
     /// Files that were scanned during the last `scan()` call.
     scanned_files: Vec<String>,
 
-    /// Whether we've completed at least one full scan. When false, we skip
-    /// mtime tracking entirely so the initial build stays fast.
+    /// Optional directory for persisting the per-file candidate cache across restarts.
+    cache_dir: Option<PathBuf>,
+
+    /// Whether we've completed at least one full scan.
     has_scanned_once: bool,
 
     /// Whether sources have been scanned since the last `scan()` call
@@ -94,6 +107,14 @@ pub struct Scanner {
 
 impl Scanner {
     pub fn new(sources: Vec<PublicSourceEntry>) -> Self {
+        Self::init(sources, None)
+    }
+
+    pub fn with_cache_dir(sources: Vec<PublicSourceEntry>, cache_dir: PathBuf) -> Self {
+        Self::init(sources, Some(cache_dir))
+    }
+
+    fn init(sources: Vec<PublicSourceEntry>, cache_dir: Option<PathBuf>) -> Self {
         init_tracing();
 
         if *SHOULD_TRACE {
@@ -111,24 +132,23 @@ impl Scanner {
             }
         }
 
-        let walker = create_walker(&sources);
+        let cache_dir = cache_dir.map(|dir| cache::normalize_cache_dir(&dir));
+        let walk_skipped_dirs = Arc::new(Mutex::new(Vec::new()));
+        let walker = create_walker(&sources, cache_dir.as_deref(), walk_skipped_dirs.clone());
 
         Self {
             sources,
             walker,
+            walk_skipped_dirs,
+            cache_dir,
             ..Default::default()
         }
     }
 
     pub fn scan(&mut self) -> Vec<String> {
-        self.sources_scanned = false;
+        self.sources_scanned = true;
+        self.scanned_files = self.discover_and_extract();
 
-        let (scanned_blobs, css_files, files) = self.discover_sources();
-
-        self.extract_candidates(scanned_blobs, css_files);
-        self.scanned_files = files;
-
-        // Return all candidates sorted
         let mut result = self.candidates.iter().cloned().collect::<Vec<_>>();
         result.par_sort_unstable();
         result
@@ -248,9 +268,7 @@ impl Scanner {
         }
 
         // Only keep candidates we haven't seen before
-        for existing in self.candidates.iter() {
-            new_candidates.remove(existing);
-        }
+        new_candidates.retain(|candidate| !self.candidates.contains(candidate));
 
         // Track new candidates for subsequent calls
         self.candidates.extend(new_candidates.iter().cloned());
@@ -263,7 +281,10 @@ impl Scanner {
 
     #[tracing::instrument(skip_all)]
     pub fn get_files(&mut self) -> Vec<String> {
-        let _ = self.discover_sources();
+        if !self.sources_scanned {
+            self.sources_scanned = true;
+            let _ = self.walk_and_collect(None);
+        }
 
         self.files
             .par_iter()
@@ -282,7 +303,10 @@ impl Scanner {
             return globs.clone();
         }
 
-        let _ = self.discover_sources();
+        if !self.sources_scanned {
+            self.sources_scanned = true;
+            let _ = self.walk_and_collect(None);
+        }
 
         let mut globs = vec![];
         for source in self.sources.iter() {
@@ -291,6 +315,8 @@ impl Scanner {
                     globs.extend(resolve_globs(
                         base.to_path_buf(),
                         &self.dirs,
+                        &self.symlink_dirs,
+                        &self.skipped_dirs,
                         &self.extensions,
                     ));
                 }
@@ -372,47 +398,61 @@ impl Scanner {
     }
 
     #[tracing::instrument(skip_all)]
-    fn discover_sources(&mut self) -> (Vec<Vec<u8>>, Vec<PathBuf>, Vec<String>) {
-        if self.sources_scanned {
-            return (vec![], vec![], vec![]);
-        }
-        self.sources_scanned = true;
-
+    fn walk_and_collect(
+        &mut self,
+        cache_file: Option<&Path>,
+    ) -> (
+        Vec<(PathBuf, String, Option<FileMeta>)>,
+        Option<LoadedCache>,
+    ) {
         let Some(walker) = &mut self.walker else {
-            return (vec![], vec![], vec![]);
+            return (vec![], None);
         };
 
-        // Use synchronous walk for the initial build (lower overhead). On supported
-        // platforms, use the parallel walk for subsequent calls where the overhead
-        // is amortised.
-        let all_entries = if self.has_scanned_once && cfg!(any(unix, windows)) {
-            walk_parallel(walker)
+        self.walk_skipped_dirs.lock().unwrap().clear();
+        let walk_skipped_dirs = &self.walk_skipped_dirs;
+
+        #[cfg(not(target_family = "wasm"))]
+        let (all_entries, loaded_cache) = if let Some(cache_file) = cache_file {
+            rayon::join(
+                || walk_entries(walker, walk_skipped_dirs),
+                || LoadedCache::load(cache_file),
+            )
         } else {
-            walk_synchronous(walker)
+            (walk_entries(walker, walk_skipped_dirs), None)
         };
 
-        let mut css_files: Vec<PathBuf> = vec![];
-        let mut content_paths: Vec<(PathBuf, String)> = vec![];
-        let mut changed_files = vec![];
+        #[cfg(target_family = "wasm")]
+        let (all_entries, loaded_cache) = (
+            walk_entries(walker, walk_skipped_dirs),
+            cache_file.and_then(LoadedCache::load),
+        );
+
+        self.skipped_dirs = std::mem::take(&mut *self.walk_skipped_dirs.lock().unwrap());
 
         // Fresh state
         self.files.clear();
         self.dirs.clear();
+        self.symlink_dirs.clear();
         self.extensions.clear();
         self.globs = None;
 
         // Cache canonicalized folders in case a file itself is not symlinked, but any of the parent
         // folders are symlinked.
         let mut cached_canonical_dirs: FxHashMap<PathBuf, PathBuf> = FxHashMap::default();
+        let mut discovered_files = Vec::with_capacity(all_entries.len());
 
         for entry in all_entries {
             match entry {
-                WalkEntry::Dir(path) => {
+                WalkEntry::Dir { path, is_symlink } => {
+                    if is_symlink {
+                        self.symlink_dirs.insert(path.clone());
+                    }
                     self.dirs.insert(path);
                 }
                 WalkEntry::File {
                     path,
-                    mtime,
+                    meta,
                     is_symlink,
                 } => {
                     // Deduplicate: parallel walk can visit the same file from multiple threads
@@ -448,75 +488,177 @@ impl Scanner {
                             self.files.insert(canonical);
                         }
                     }
+
                     let extension = path
                         .extension()
                         .and_then(|x| x.to_str())
                         .unwrap_or_default()
                         .to_owned();
-
-                    self.extensions.insert(extension.to_owned());
-
-                    // On incremental scans, check mtime to skip unchanged files.
-                    // On the first scan, track mtimes while still scanning every file.
-                    let changed = if self.has_scanned_once {
-                        match mtime {
-                            Some(mtime) => {
-                                let prev = self.mtimes.insert(path.clone(), mtime);
-                                prev.is_none_or(|prev| prev != mtime)
-                            }
-                            None => true,
-                        }
-                    } else {
-                        if let Some(mtime) = mtime {
-                            self.mtimes.insert(path.clone(), mtime);
-                        }
-
-                        true
-                    };
-
-                    if !changed {
-                        continue;
-                    }
-
-                    if let Ok(file) = path.clone().into_os_string().into_string() {
-                        changed_files.push(file);
-                    }
-
-                    match extension.as_str() {
-                        // Special handing for CSS files, we don't want to extract candidates from
-                        // these files, but we do want to extract used CSS variables.
-                        "css" => css_files.push(path),
-                        _ => content_paths.push((path, extension)),
-                    }
+                    self.extensions.insert(extension.clone());
+                    discovered_files.push((path, extension, meta));
                 }
             }
+        }
+
+        (discovered_files, loaded_cache)
+    }
+
+    #[tracing::instrument(skip_all)]
+    fn discover_and_extract(&mut self) -> Vec<String> {
+        let scan_start = SystemTime::now();
+        let cache_anchor = (!self.has_scanned_once)
+            .then(|| {
+                self.cache_dir
+                    .as_deref()
+                    .map(|dir| cache::cache_anchor(&self.sources, dir))
+            })
+            .flatten();
+        let cache_file = self
+            .cache_dir
+            .as_deref()
+            .zip(cache_anchor.as_deref())
+            .map(|(dir, anchor)| cache::cache_file_path(dir, &self.sources, anchor));
+
+        let (discovered_files, loaded_cache) = self.walk_and_collect(cache_file.as_deref());
+
+        let mut changed_files = Vec::new();
+        let mut miss_files = Vec::new();
+        let mut kept_hits: Vec<(PathBuf, FileMeta, u32, u32)> = Vec::new();
+        let mut used_cached_strings = loaded_cache
+            .as_ref()
+            .map(|c| vec![false; c.strings.len()])
+            .unwrap_or_default();
+
+        for (path, extension, meta) in discovered_files {
+            // On incremental scans, check file metadata to skip unchanged files.
+            // On the first scan, record metadata while resolving every file.
+            let changed = if self.has_scanned_once {
+                match meta {
+                    Some(meta) => self.mtimes.insert(path.clone(), meta) != Some(meta),
+                    None => true,
+                }
+            } else {
+                if let Some(meta) = meta {
+                    self.mtimes.insert(path.clone(), meta);
+                }
+                true
+            };
+
+            if !changed {
+                continue;
+            }
+
+            if let Ok(file) = path.clone().into_os_string().into_string() {
+                changed_files.push(file);
+            }
+
+            if let (Some(cache), Some(anchor), Some(meta)) =
+                (&loaded_cache, cache_anchor.as_deref(), meta)
+            {
+                if let Some(cached) = cache::path_to_cache_key(&path, anchor)
+                    .and_then(|key| cache.files.get(key.as_ref()))
+                    .filter(|cached| cached.meta == meta)
+                {
+                    let start = cached.start as usize;
+                    for &idx in &cache.indices[start..start + cached.len as usize] {
+                        used_cached_strings[idx as usize] = true;
+                    }
+                    if meta.is_safe_to_cache(scan_start) {
+                        kept_hits.push((path, meta, cached.start, cached.len));
+                    }
+                    continue;
+                }
+            }
+
+            miss_files.push((path, extension, meta));
         }
 
         // Ensure `mtimes` don't include stale files
         self.mtimes.retain(|path, _| self.files.contains(path));
 
-        // Read + preprocess all discovered files in parallel
-        let scanned_blobs: Vec<Vec<u8>> = content_paths
-            .into_par_iter()
-            .filter_map(|(path, ext)| {
-                let content = std::fs::read(&path).ok()?;
-                event!(tracing::Level::INFO, "Reading {:?}", path);
-                let processed = pre_process_input(content, &ext);
-                if processed.is_empty() {
-                    None
-                } else {
-                    Some(processed)
-                }
-            })
-            .collect();
+        if let (Some(cache_dir), Some(cache_file), Some(anchor)) = (
+            self.cache_dir.as_deref(),
+            cache_file.as_deref(),
+            cache_anchor.as_deref(),
+        ) {
+            let extracted_misses: Vec<(PathBuf, Option<FileMeta>, Vec<String>)> = miss_files
+                .into_par_iter()
+                .filter_map(|(path, ext, meta)| {
+                    let content = std::fs::read(&path).ok()?;
+                    event!(tracing::Level::INFO, "Reading {:?}", path);
+                    Some((path, meta, extract_file_candidates(content, &ext)))
+                })
+                .collect();
 
-        if !self.has_scanned_once {
-            self.has_scanned_once = true;
+            let cache_dirty = match &loaded_cache {
+                None => true,
+                Some(cache) => !extracted_misses.is_empty() || kept_hits.len() != cache.files.len(),
+            };
+            if cache_dirty {
+                let mut entries: Vec<_> = kept_hits
+                    .iter()
+                    .map(|(p, m, start, len)| {
+                        (
+                            p.as_path(),
+                            *m,
+                            SaveEntry::Cached {
+                                start: *start,
+                                len: *len,
+                            },
+                        )
+                    })
+                    .collect();
+                entries.extend(extracted_misses.iter().filter_map(|(p, meta, cands)| {
+                    let meta = (*meta).filter(|m| m.is_safe_to_cache(scan_start))?;
+                    Some((p.as_path(), meta, SaveEntry::Fresh(cands.as_slice())))
+                }));
+                cache::save(
+                    cache_dir,
+                    cache_file,
+                    anchor,
+                    loaded_cache.as_ref(),
+                    &entries,
+                );
+            }
+
+            if let Some(cache) = loaded_cache {
+                self.candidates.reserve(cache.strings.len());
+                for (used, candidate) in used_cached_strings.into_iter().zip(cache.strings) {
+                    if used {
+                        self.candidates.insert(candidate);
+                    }
+                }
+            }
+            for (_, _, candidates) in extracted_misses {
+                self.candidates.extend(candidates);
+            }
+        } else {
+            let mut css_files = Vec::new();
+            let mut content_paths = Vec::new();
+            for (path, ext, _) in miss_files {
+                if ext == "css" {
+                    css_files.push(path);
+                } else {
+                    content_paths.push((path, ext));
+                }
+            }
+
+            let scanned_blobs: Vec<Vec<u8>> = content_paths
+                .into_par_iter()
+                .filter_map(|(path, ext)| {
+                    let content = std::fs::read(&path).ok()?;
+                    event!(tracing::Level::INFO, "Reading {:?}", path);
+                    let processed = pre_process_input(content, &ext);
+                    (!processed.is_empty()).then_some(processed)
+                })
+                .collect();
+
+            self.extract_candidates(scanned_blobs, css_files);
         }
 
+        self.has_scanned_once = true;
         changed_files.par_sort_unstable();
-
-        (scanned_blobs, css_files, changed_files)
+        changed_files
     }
 }
 
@@ -575,6 +717,35 @@ fn read_all_files(changed_content: Vec<ChangedContent>) -> Vec<Vec<u8>> {
         .collect()
 }
 
+fn extract_file_candidates(content: Vec<u8>, ext: &str) -> Vec<String> {
+    let is_css = ext == "css";
+    let blob = if is_css {
+        content
+    } else {
+        pre_process_input(content, ext)
+    };
+    let mut seen: FxHashSet<String> = FxHashSet::default();
+    for line in blob.split(|x| *x == b'\n').filter(|l| !l.is_empty()) {
+        let mut extractor = Extractor::new(line);
+        let extracted = if is_css {
+            extractor.extract_variables_from_css()
+        } else {
+            extractor.extract()
+        };
+        for item in extracted {
+            let bytes = match item {
+                Extracted::Candidate(bytes) | Extracted::CssVariable(bytes) => bytes,
+            };
+            if let Ok(s) = std::str::from_utf8(bytes) {
+                if !seen.contains(s) {
+                    seen.insert(s.to_owned());
+                }
+            }
+        }
+    }
+    seen.into_iter().collect()
+}
+
 #[tracing::instrument(skip_all)]
 fn extract_css_variables(blobs: Vec<Vec<u8>>) -> FxHashSet<String> {
     extract(blobs, |mut extractor| {
@@ -595,22 +766,16 @@ where
     blobs
         .par_iter()
         .flat_map(|blob| blob.par_split(|x| *x == b'\n'))
-        .filter_map(|blob| {
-            if blob.is_empty() {
-                return None;
+        .fold(FxHashSet::default, |mut acc, line| {
+            if !line.is_empty() {
+                for extracted in handle(Extractor::new(line)) {
+                    let bytes = match extracted {
+                        Extracted::Candidate(bytes) | Extracted::CssVariable(bytes) => bytes,
+                    };
+                    acc.insert(bytes);
+                }
             }
-
-            let extracted = handle(crate::extractor::Extractor::new(blob));
-            if extracted.is_empty() {
-                return None;
-            }
-
-            Some(FxHashSet::from_iter(extracted.into_iter().map(
-                |x| match x {
-                    Extracted::Candidate(bytes) => bytes,
-                    Extracted::CssVariable(bytes) => bytes,
-                },
-            )))
+            acc
         })
         .reduce(Default::default, |mut a, b| {
             a.extend(b);
@@ -623,10 +788,13 @@ where
 
 #[derive(Debug)]
 enum WalkEntry {
-    Dir(PathBuf),
+    Dir {
+        path: PathBuf,
+        is_symlink: bool,
+    },
     File {
         path: PathBuf,
-        mtime: Option<SystemTime>,
+        meta: Option<FileMeta>,
 
         /// Whether the path itself is a symlink
         is_symlink: bool,
@@ -637,36 +805,74 @@ impl From<ignore::DirEntry> for WalkEntry {
     fn from(entry: ignore::DirEntry) -> Self {
         let is_dir = entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
         let is_symlink = entry.path_is_symlink();
-        let path = entry.into_path();
 
         if is_dir {
-            WalkEntry::Dir(path)
+            WalkEntry::Dir {
+                path: entry.into_path(),
+                is_symlink,
+            }
         } else {
-            let mtime = path.metadata().ok().and_then(|m| m.modified().ok());
+            let meta = entry
+                .metadata()
+                .ok()
+                .as_ref()
+                .and_then(FileMeta::from_metadata);
             WalkEntry::File {
-                path,
-                mtime,
+                path: entry.into_path(),
+                meta,
                 is_symlink,
             }
         }
     }
 }
 
-/// Walk the file system synchronously. Used for the initial build where the overhead of spawning
-/// parallel walker threads is not worth it.
-#[tracing::instrument(skip_all)]
-fn walk_synchronous(walker: &mut WalkBuilder) -> Vec<WalkEntry> {
-    walker
-        .build()
-        .filter_map(Result::ok)
-        .map(WalkEntry::from)
-        .collect()
+fn extract_loop_child(err: &ignore::Error) -> Option<PathBuf> {
+    match err {
+        ignore::Error::Loop { child, .. } => Some(child.clone()),
+        ignore::Error::WithPath { err, .. }
+        | ignore::Error::WithDepth { err, .. }
+        | ignore::Error::WithLineNumber { err, .. } => extract_loop_child(err),
+        _ => None,
+    }
 }
 
-/// Walk the file system in parallel. Used in watch mode where the parallel walker overhead is
-/// amortised across many rebuilds and subsequent calls are much faster.
+fn walk_entries(
+    walker: &mut WalkBuilder,
+    skipped_dirs: &Arc<Mutex<Vec<PathBuf>>>,
+) -> Vec<WalkEntry> {
+    if cfg!(any(unix, windows)) {
+        walk_parallel(walker, skipped_dirs)
+    } else {
+        walk_synchronous(walker, skipped_dirs)
+    }
+}
+
+/// Walk the file system synchronously.
 #[tracing::instrument(skip_all)]
-fn walk_parallel(walker: &mut WalkBuilder) -> Vec<WalkEntry> {
+fn walk_synchronous(
+    walker: &mut WalkBuilder,
+    skipped_dirs: &Arc<Mutex<Vec<PathBuf>>>,
+) -> Vec<WalkEntry> {
+    let mut entries = Vec::new();
+    for result in walker.build() {
+        match result {
+            Ok(entry) => entries.push(WalkEntry::from(entry)),
+            Err(err) => {
+                if let Some(child) = extract_loop_child(&err) {
+                    skipped_dirs.lock().unwrap().push(child);
+                }
+            }
+        }
+    }
+    entries
+}
+
+/// Walk the file system in parallel.
+#[tracing::instrument(skip_all)]
+fn walk_parallel(
+    walker: &mut WalkBuilder,
+    skipped_dirs: &Arc<Mutex<Vec<PathBuf>>>,
+) -> Vec<WalkEntry> {
     struct FlushOnDrop {
         local: Vec<WalkEntry>,
         shared: Arc<Mutex<Vec<WalkEntry>>>,
@@ -687,10 +893,17 @@ fn walk_parallel(walker: &mut WalkBuilder) -> Vec<WalkEntry> {
             local: Vec::with_capacity(256),
             shared: collected.clone(),
         };
+        let skipped_dirs = skipped_dirs.clone();
 
         Box::new(move |entry| {
-            let Ok(entry) = entry else {
-                return ignore::WalkState::Continue;
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(err) => {
+                    if let Some(child) = extract_loop_child(&err) {
+                        skipped_dirs.lock().unwrap().push(child);
+                    }
+                    return ignore::WalkState::Continue;
+                }
             };
 
             buf.local.push(WalkEntry::from(entry));
@@ -708,10 +921,11 @@ fn walk_parallel(walker: &mut WalkBuilder) -> Vec<WalkEntry> {
 }
 
 /// Sets up a WalkBuilder with all source roots, gitignore rules, and source pattern matching.
-///
-/// This is the common setup shared between the full walker (with mtime tracking for re-scans)
-/// and the parallel walker (without mtime tracking for the initial scan).
-fn create_walker(sources: &Sources) -> Option<WalkBuilder> {
+fn create_walker(
+    sources: &Sources,
+    cache_dir: Option<&Path>,
+    skipped_dirs: Arc<Mutex<Vec<PathBuf>>>,
+) -> Option<WalkBuilder> {
     let mut other_roots: FxHashSet<&PathBuf> = FxHashSet::default();
     let mut first_root: Option<&PathBuf> = None;
 
@@ -863,13 +1077,20 @@ fn create_walker(sources: &Sources) -> Option<WalkBuilder> {
         })
         .collect();
 
+    let cache_dir = cache_dir.map(Path::to_path_buf);
+
     // Source pattern matching filter (lock-free, safe for parallel walking)
     builder.filter_entry(move |entry| {
         let path = entry.path();
 
+        // Never scan our own cache directory even if it lives inside a non-gitignored root.
+        if cache_dir.as_ref().is_some_and(|dir| path.starts_with(dir)) {
+            return false;
+        }
+
         // Ensure the entries are matching any of the provided source patterns (this is
         // necessary for manual-patterns that can filter the file extension)
-        if path.is_file() {
+        if entry.file_type().is_some_and(|ft| ft.is_file()) {
             let mut matches = false;
 
             for base in &auto_bases {
@@ -901,6 +1122,15 @@ fn create_walker(sources: &Sources) -> Option<WalkBuilder> {
         }
 
         true
+    });
+
+    builder.on_skip(move |entry| {
+        if entry.file_type().is_some_and(|ft| ft.is_dir()) {
+            skipped_dirs
+                .lock()
+                .unwrap()
+                .push(entry.path().to_path_buf());
+        }
     });
 
     Some(builder)

@@ -183,6 +183,7 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
       config?.css.devSourcemap ?? false,
       customCssResolver,
       customJsResolver,
+      config?.cacheDir ? path.join(config.cacheDir, 'tailwindcss') : undefined,
     )
   }
 
@@ -439,6 +440,7 @@ class Root {
     private enableSourceMaps: boolean,
     private customCssResolver: (id: string, base: string) => Promise<string | false | undefined>,
     private customJsResolver: (id: string, base: string) => Promise<string | false | undefined>,
+    private cacheDir?: string,
   ) {}
 
   // Generate the CSS for the root file. This can return false if the file is
@@ -533,7 +535,7 @@ class Root {
         return [{ ...this.compiler.root, negated: false }]
       })().concat(this.compiler.sources)
 
-      this.scanner = new Scanner({ sources })
+      this.scanner = new Scanner({ sources, cacheDir: this.cacheDir })
       if (scannedCandidates) sourcesKey = JSON.stringify(sources)
       DEBUG && I.end('Setup scanner')
 
