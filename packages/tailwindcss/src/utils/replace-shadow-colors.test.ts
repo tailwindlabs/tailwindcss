@@ -41,6 +41,18 @@ describe('without replacer', () => {
     expect(parsed).toMatchInlineSnapshot(`"1px 2px 3px 4px var(--tw-shadow-color, currentcolor)"`)
   })
 
+  it.each(['abs(-4px)', 'hypot(3px, 4px)', 'mod(6px, 4px)', 'rem(6px, 4px)', 'round(5px, 2px)'])(
+    'should preserve %s as a shadow length',
+    (length) => {
+      expect(replaceShadowColors(`0 0 ${length}`, replacer)).toEqual(
+        `0 0 ${length} var(--tw-shadow-color, currentcolor)`,
+      )
+      expect(replaceShadowColors(`0 ${length} var(--color)`, replacer)).toEqual(
+        `0 ${length} var(--tw-shadow-color, var(--color))`,
+      )
+    },
+  )
+
   it('should find the color regardless of its position', () => {
     for (let [x, y, blur, spread, color] of cartesian(
       ['calc(var(--spacing) * 1)', '1', '--spacing(1)'], // x
