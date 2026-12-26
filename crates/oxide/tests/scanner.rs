@@ -4039,6 +4039,32 @@ mod scanner {
     }
 
     #[test]
+    fn test_directories_skipped_by_a_nested_source_do_not_add_globs_for_gitignored_parents() {
+        let ScanResult { globs, .. } = scan_with_globs(
+            &[
+                (".gitignore", "/vendor\n"),
+                ("src/index.html", ""),
+                ("vendor/ui/a/index.html", ""),
+                ("vendor/ui/a/skip/index.html", ""),
+            ],
+            vec![
+                "@source '**/*'",
+                "@source './vendor/ui'",
+                "@source not './vendor/ui/a/skip'",
+            ],
+        );
+
+        let directories = globs
+            .iter()
+            .map(|glob| glob.split(".{").next().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            directories,
+            vec!["*", "src/**/*", "vendor/ui/*", "vendor/ui/a/*/*"]
+        );
+    }
+
+    #[test]
     fn test_extract_used_css_variables_from_css() {
         let dir = tempdir().unwrap().into_path();
         create_files_in(

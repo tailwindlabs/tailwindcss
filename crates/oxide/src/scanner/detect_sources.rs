@@ -52,13 +52,14 @@ pub fn resolve_globs(
             continue;
         }
 
-        // Match non-symlink-following directory traversal: ignored directories inside a symlinked
-        // directory do not turn that symlinked directory or its ancestors into shallow globs.
-        let mut inside_symlink_dir = false;
+        // Only consider directories reachable from `base` without following symlinks or crossing
+        // another skipped directory. A nested source root can skip directories inside a parent that
+        // `base` itself ignores, and those must not turn that parent into a shallow glob.
+        let mut reachable = true;
         let mut cur = parent;
         while cur != base {
-            if symlink_dirs.contains(cur) {
-                inside_symlink_dir = true;
+            if symlink_dirs.contains(cur) || !dirs.contains(cur) {
+                reachable = false;
                 break;
             }
             let Some(p) = cur.parent() else {
@@ -66,7 +67,7 @@ pub fn resolve_globs(
             };
             cur = p;
         }
-        if inside_symlink_dir {
+        if !reachable {
             continue;
         }
 
