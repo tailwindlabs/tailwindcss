@@ -409,6 +409,173 @@ describe.each([
     },
   )
 
+  describe.each([
+    ['watch mode', '--watch'],
+    ['watch mode with polling', '--watch --poll=50'],
+  ])('%s', (_, flags) => {
+    test(
+      'rebuilds when a dependency outside of the current directory changes',
+      {
+        fs: {
+          'package.json': json`{}`,
+          'pnpm-workspace.yaml': yaml`
+            #
+            packages:
+              - project-a
+          `,
+          'project-a/package.json': json`
+            {
+              "dependencies": {
+                "tailwindcss": "workspace:^",
+                "@tailwindcss/cli": "workspace:^"
+              }
+            }
+          `,
+          'project-a/src/index.html': html`
+            <div
+              class="text-primary text-secondary"
+            ></div>
+          `,
+          'project-a/src/index.css': css`
+            @import 'tailwindcss/utilities';
+            @import '../../shared/theme.css';
+            @config '../../tailwind.config.js';
+          `,
+          'shared/theme.css': css` @theme inline {--color-primary: black;} `,
+          'tailwind.config.js': js`
+            module.exports = {
+              theme: { extend: { colors: { secondary: 'gray' } } },
+            }
+          `,
+        },
+      },
+      async ({ root, fs, spawn }) => {
+        let process = await spawn(
+          `${command} --input src/index.css --output dist/out.css ${flags}`,
+          { cwd: path.join(root, 'project-a') },
+        )
+        await process.onStderr((m) => m.includes('Done in'))
+        await fs.expectFileToContain('project-a/dist/out.css', ['color: black', 'color: gray'])
+
+        await fs.write('shared/theme.css', css` @theme inline {--color-primary: red;} `)
+        await fs.expectFileToContain('project-a/dist/out.css', ['color: red', 'color: gray'])
+
+        await fs.write(
+          'tailwind.config.js',
+          js`
+            module.exports = {
+              theme: { extend: { colors: { secondary: 'blue' } } },
+            }
+          `,
+        )
+        await fs.expectFileToContain('project-a/dist/out.css', ['color: red', 'color: blue'])
+
+        // The first full rebuild must keep watching the dependencies
+        await fs.write('shared/theme.css', css` @theme inline {--color-primary: green;} `)
+        await fs.expectFileToContain('project-a/dist/out.css', ['color: green', 'color: blue'])
+      },
+    )
+  })
+
+  describe.each([
+    ['watch mode', '--watch=always'],
+    ['watch mode with polling', '--watch=always --poll=50'],
+  ])('%s', (_, flags) => {
+    test(
+      'does not keep rebuilding when a JS config writes a CSS dependency',
+      {
+        fs: {
+          'package.json': json`{}`,
+          'pnpm-workspace.yaml': yaml`
+            #
+            packages:
+              - project-a
+          `,
+          'project-a/package.json': json`
+            {
+              "dependencies": {
+                "tailwindcss": "workspace:^",
+                "@tailwindcss/cli": "workspace:^"
+              }
+            }
+          `,
+          'project-a/index.html': html`
+            <div class="text-primary"></div>
+          `,
+          'project-a/index.css': css`
+            @import 'tailwindcss/utilities';
+            @import '../shared/theme.css';
+            @config '../shared/tailwind.config.js';
+          `,
+          'shared/theme.css': '@theme inline { --color-primary: red; }',
+          'shared/tailwind.config.js': js`
+            let fs = require('node:fs')
+            let path = require('node:path')
+
+            fs.writeFileSync(
+              path.join(__dirname, 'theme.css'),
+              '@theme inline { --color-primary: red; }',
+            )
+            fs.appendFileSync(path.join(__dirname, 'loads.txt'), 'x')
+
+            module.exports = {}
+          `,
+        },
+      },
+      async ({ root, fs, spawn, expect }) => {
+        let process = await spawn(`${command} --input index.css --output dist/out.css ${flags}`, {
+          cwd: path.join(root, 'project-a'),
+        })
+        await process.onStderr((m) => m.includes('Done in'))
+        await fs.expectFileToContain('project-a/dist/out.css', ['color: red'])
+
+        // Wait for a few polls
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        expect(await fs.read('shared/loads.txt')).toBe('x')
+      },
+    )
+
+    test(
+      'rebuilds when a dependency changes and the input comes from stdin',
+      {
+        fs: {
+          'package.json': json`
+            {
+              "dependencies": {
+                "tailwindcss": "workspace:^",
+                "@tailwindcss/cli": "workspace:^"
+              }
+            }
+          `,
+          'index.html': html`
+            <div class="text-primary"></div>
+          `,
+          'input.css': css`
+            @import 'tailwindcss/utilities';
+            @import './theme.css';
+          `,
+          'theme.css': css` @theme inline {--color-primary: black;} `,
+        },
+      },
+      async ({ fs, spawn }) => {
+        let process = await spawn(`${command} --input - --output dist/out.css ${flags} < input.css`)
+        await process.onStderr((m) => m.includes('Done in'))
+        await fs.expectFileToContain('dist/out.css', ['color: black'])
+
+        await fs.write('theme.css', css` @theme inline {--color-primary: red;} `)
+        await fs.expectFileToContain('dist/out.css', ['color: red'])
+
+        await fs.write(
+          'index.html',
+          html`
+            <div class="text-primary flex"></div>
+          `,
+        )
+        await fs.expectFileToContain('dist/out.css', ['color: red', candidate`flex`])
+      },
+    )
+  })
+
   test(
     "watch mode with unknown @source paths shouldn't crash on Windows",
     {
