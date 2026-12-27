@@ -56,8 +56,7 @@ function recursivelyDecodeArbitraryValues(ast: ValueParser.ValueAstNode[]) {
         }
 
         if (
-          node.value === 'var' ||
-          node.value.endsWith('_var') ||
+          /(?:^|_)var$/i.test(node.value) ||
           node.value === 'theme' ||
           node.value.endsWith('_theme')
         ) {

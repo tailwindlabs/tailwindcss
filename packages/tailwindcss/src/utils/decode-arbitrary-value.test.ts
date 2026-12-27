@@ -22,6 +22,9 @@ describe('decoding arbitrary values', () => {
   })
 
   it('should not replace underscores in the first argument of var()', () => {
+    expect(decodeArbitraryValue('VaR(--Brand_Width,_VAR(--fallback_size))')).toBe(
+      'VaR(--Brand_Width, VAR(--fallback_size))',
+    )
     expect(decodeArbitraryValue('var(--spacing-1_5)')).toBe('var(--spacing-1_5)')
     expect(decodeArbitraryValue('var(--spacing-1_5,_1rem)')).toBe('var(--spacing-1_5, 1rem)')
     expect(decodeArbitraryValue('var(--spacing-1_5,_var(--spacing-2_5,_1rem))')).toBe(

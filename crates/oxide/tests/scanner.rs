@@ -4054,6 +4054,7 @@ mod scanner {
 
                         .button {
                             color: var(--color-red); /* Used, so extract */
+                            background: VaR(--color-Brand);
                         }
                     "#,
                 ),
@@ -4075,6 +4076,9 @@ mod scanner {
         )]);
         let candidates = scanner.scan();
 
-        assert_eq!(candidates, vec!["--color-red", "--color-used-at-start"]);
+        assert_eq!(
+            candidates,
+            vec!["--color-Brand", "--color-red", "--color-used-at-start"]
+        );
     }
 }

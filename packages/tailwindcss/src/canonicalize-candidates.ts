@@ -937,7 +937,7 @@ function keepName(input: string, output: string, raw: string, name: string, end:
  * given name as-is. E.g. in `url(…)`, `no-repeat_url(…)` or `var(…)`.
  */
 function keepsUnderscores(name: string) {
-  return name.endsWith('url') || name.endsWith('var') || name.endsWith('theme')
+  return name.endsWith('url') || /var$/i.test(name) || name.endsWith('theme')
 }
 
 /**

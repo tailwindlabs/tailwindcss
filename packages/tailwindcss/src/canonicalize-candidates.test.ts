@@ -1396,6 +1396,7 @@ describe.each([['default'], ['with-variant'], ['important'], ['prefix']])('%s', 
       // Keep an escape if an `_` after it is not a space, or might not be
       ['bg-[url(\\61_b.png)]', 'bg-[url(\\61_b.png)]'],
       ['bg-[u\\72l(a_b.png)]', 'bg-[u\\72l(a_b.png)]'],
+      ['w-[V\\41R(--a_b)]', 'w-[V\\41R(--a_b)]'],
       // `decodeArbitraryValue` converts an `_` in a string too, except in a `url(…)`
       ["bg-[u\\72l('a_b.png')]", "bg-[u\\72l('a_b.png')]"],
       ['[co\\6c_or:red]', '[co\\6c_or:red]'],
