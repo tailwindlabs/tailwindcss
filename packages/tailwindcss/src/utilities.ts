@@ -4672,7 +4672,7 @@ export function createUtilities(theme: Theme) {
 
       if (candidate.value.kind === 'arbitrary') {
         let value: string | null = candidate.value.value
-        let type = candidate.value.dataType ?? inferDataType(value, ['color'])
+        let type = candidate.value.dataType ?? inferShadowType(value)
 
         switch (type) {
           case 'color': {
@@ -5474,7 +5474,7 @@ export function createUtilities(theme: Theme) {
 
     if (candidate.value.kind === 'arbitrary') {
       let value: string | null = candidate.value.value
-      let type = candidate.value.dataType ?? inferDataType(value, ['color'])
+      let type = candidate.value.dataType ?? inferShadowType(value)
 
       switch (type) {
         case 'color': {
@@ -5626,7 +5626,7 @@ export function createUtilities(theme: Theme) {
 
       if (candidate.value.kind === 'arbitrary') {
         let value: string | null = candidate.value.value
-        let type = candidate.value.dataType ?? inferDataType(value, ['color'])
+        let type = candidate.value.dataType ?? inferShadowType(value)
 
         switch (type) {
           case 'color': {
@@ -5757,7 +5757,7 @@ export function createUtilities(theme: Theme) {
 
       if (candidate.value.kind === 'arbitrary') {
         let value: string | null = candidate.value.value
-        let type = candidate.value.dataType ?? inferDataType(value, ['color'])
+        let type = candidate.value.dataType ?? inferShadowType(value)
 
         switch (type) {
           case 'color': {
@@ -6625,6 +6625,12 @@ function resolveValueFunction(
       }
     }
   }
+}
+
+function inferShadowType(value: string) {
+  // A shadow can start with a color. Only split on spaces outside functions like rgb().
+  if (segment(value.trim(), ' ').length > 1) return null
+  return inferDataType(value, ['color'])
 }
 
 function alphaReplacedShadowProperties(
