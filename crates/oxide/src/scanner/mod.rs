@@ -19,7 +19,7 @@ use init_tracing::{init_tracing, SHOULD_TRACE};
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 use tracing::event;
 
 // @source "some/folder";               // This is auto source detection
@@ -37,6 +37,12 @@ use tracing::event;
 pub enum ChangedContent {
     File(PathBuf, String),
     Content(String, String),
+}
+
+#[derive(Default)]
+struct Blob {
+    bytes: Vec<u8>,
+    path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -231,7 +237,7 @@ impl Scanner {
     }
 
     #[tracing::instrument(skip_all)]
-    fn extract_candidates(&mut self, blobs: Vec<Vec<u8>>, css_files: Vec<PathBuf>) -> Vec<String> {
+    fn extract_candidates(&mut self, blobs: Vec<Blob>, css_files: Vec<PathBuf>) -> Vec<String> {
         // Extract all candidates from the pre-read blobs
         let mut new_candidates = parse_all_blobs(blobs);
 
@@ -336,7 +342,9 @@ impl Scanner {
         &mut self,
         changed_content: ChangedContent,
     ) -> Vec<(String, usize)> {
-        let content = read_changed_content(changed_content).unwrap_or_default();
+        let content = read_changed_content(changed_content)
+            .unwrap_or_default()
+            .bytes;
         let original_content = &content;
 
         // Workaround for legacy upgrades:
@@ -372,7 +380,7 @@ impl Scanner {
     }
 
     #[tracing::instrument(skip_all)]
-    fn discover_sources(&mut self) -> (Vec<Vec<u8>>, Vec<PathBuf>, Vec<String>) {
+    fn discover_sources(&mut self) -> (Vec<Blob>, Vec<PathBuf>, Vec<String>) {
         if self.sources_scanned {
             return (vec![], vec![], vec![]);
         }
@@ -496,7 +504,7 @@ impl Scanner {
         self.mtimes.retain(|path, _| self.files.contains(path));
 
         // Read + preprocess all discovered files in parallel
-        let scanned_blobs: Vec<Vec<u8>> = content_paths
+        let scanned_blobs: Vec<Blob> = content_paths
             .into_par_iter()
             .filter_map(|(path, ext)| {
                 let content = std::fs::read(&path).ok()?;
@@ -505,7 +513,10 @@ impl Scanner {
                 if processed.is_empty() {
                     None
                 } else {
-                    Some(processed)
+                    Some(Blob {
+                        bytes: processed,
+                        path: (*SHOULD_TRACE).then_some(path),
+                    })
                 }
             })
             .collect();
@@ -520,12 +531,12 @@ impl Scanner {
     }
 }
 
-fn read_changed_content(c: ChangedContent) -> Option<Vec<u8>> {
-    let (content, extension) = match c {
+fn read_changed_content(c: ChangedContent) -> Option<Blob> {
+    let (content, extension, path) = match c {
         ChangedContent::File(file, extension) => match std::fs::read(&file) {
             Ok(content) => {
                 event!(tracing::Level::INFO, "Reading {:?}", file);
-                (content, extension)
+                (content, extension, (*SHOULD_TRACE).then_some(file))
             }
             Err(e) => {
                 event!(tracing::Level::ERROR, "Failed to read file: {:?}", e);
@@ -533,10 +544,13 @@ fn read_changed_content(c: ChangedContent) -> Option<Vec<u8>> {
             }
         },
 
-        ChangedContent::Content(contents, extension) => (contents.into_bytes(), extension),
+        ChangedContent::Content(contents, extension) => (contents.into_bytes(), extension, None),
     };
 
-    Some(pre_process_input(content, &extension))
+    Some(Blob {
+        bytes: pre_process_input(content, &extension),
+        path,
+    })
 }
 
 pub fn pre_process_input(content: Vec<u8>, extension: &str) -> Vec<u8> {
@@ -562,7 +576,7 @@ pub fn pre_process_input(content: Vec<u8>, extension: &str) -> Vec<u8> {
 }
 
 #[tracing::instrument(skip_all)]
-fn read_all_files(changed_content: Vec<ChangedContent>) -> Vec<Vec<u8>> {
+fn read_all_files(changed_content: Vec<ChangedContent>) -> Vec<Blob> {
     event!(
         tracing::Level::INFO,
         "Reading {:?} file(s)",
@@ -576,25 +590,61 @@ fn read_all_files(changed_content: Vec<ChangedContent>) -> Vec<Vec<u8>> {
 }
 
 #[tracing::instrument(skip_all)]
-fn extract_css_variables(blobs: Vec<Vec<u8>>) -> FxHashSet<String> {
+fn extract_css_variables(blobs: Vec<Blob>) -> FxHashSet<String> {
     extract(blobs, |mut extractor| {
         extractor.extract_variables_from_css()
     })
 }
 
 #[tracing::instrument(skip_all)]
-fn parse_all_blobs(blobs: Vec<Vec<u8>>) -> FxHashSet<String> {
+fn parse_all_blobs(blobs: Vec<Blob>) -> FxHashSet<String> {
     extract(blobs, |mut extractor| extractor.extract())
 }
 
 #[tracing::instrument(skip_all)]
-fn extract<H>(blobs: Vec<Vec<u8>>, handle: H) -> FxHashSet<String>
+fn extract<H>(blobs: Vec<Blob>, handle: H) -> FxHashSet<String>
+where
+    H: Fn(Extractor) -> Vec<Extracted> + std::marker::Sync,
+{
+    if !*SHOULD_TRACE {
+        return extract_blobs(&blobs, &handle);
+    }
+
+    // Only split the batch by file when tracing, so we can time each extraction.
+    blobs
+        .par_iter()
+        .map(|blob| {
+            let start = Instant::now();
+            let candidates = extract_blobs(std::slice::from_ref(blob), &handle);
+            if let Some(path) = &blob.path {
+                report_slow_file(path, start.elapsed());
+            }
+            candidates
+        })
+        .reduce(Default::default, |mut a, b| {
+            a.extend(b);
+            a
+        })
+}
+
+fn report_slow_file(path: &Path, elapsed: Duration) {
+    if elapsed > Duration::from_secs(3) {
+        event!(
+            tracing::Level::WARN,
+            "Extracting candidates from {:?} took {}ms",
+            path,
+            elapsed.as_millis()
+        );
+    }
+}
+
+fn extract_blobs<H>(blobs: &[Blob], handle: &H) -> FxHashSet<String>
 where
     H: Fn(Extractor) -> Vec<Extracted> + std::marker::Sync,
 {
     blobs
         .par_iter()
-        .flat_map(|blob| blob.par_split(|x| *x == b'\n'))
+        .flat_map(|blob| blob.bytes.par_split(|x| *x == b'\n'))
         .filter_map(|blob| {
             if blob.is_empty() {
                 return None;
@@ -910,6 +960,27 @@ fn create_walker(sources: &Sources) -> Option<WalkBuilder> {
 mod tests {
     use super::{ChangedContent, Scanner};
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn warns_only_when_a_file_takes_more_than_three_seconds() {
+        use std::path::Path;
+        use std::time::Duration;
+
+        let log = tempfile::NamedTempFile::new().unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(std::sync::Mutex::new(log.reopen().unwrap()))
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            super::report_slow_file(Path::new("fast.html"), Duration::from_secs(3));
+            super::report_slow_file(Path::new("slow.html"), Duration::from_millis(3100));
+        });
+
+        let output = std::fs::read_to_string(log.path()).unwrap();
+        assert!(!output.contains("fast.html"));
+        assert!(output.contains("slow.html"));
+        assert!(output.contains("3100ms"));
+    }
 
     #[test]
     fn test_positions() {
