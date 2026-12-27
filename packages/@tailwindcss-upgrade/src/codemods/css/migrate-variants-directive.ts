@@ -1,4 +1,4 @@
-import { type Plugin, type Root } from 'postcss'
+import { type AtRule, type Plugin, type Root } from 'postcss'
 
 export function migrateVariantsDirective(): Plugin {
   function migrate(root: Root) {
@@ -21,10 +21,16 @@ export function migrateVariantsDirective(): Plugin {
       //
       // This means that we can convert it to an `@layer utilities` rule. Later,
       // this will get converted to an `@utility` rule.
-      if (node.name === 'variants') {
-        node.name = 'layer'
-        node.params = 'utilities'
+      //
+      // Unless it's already inside an `@layer`, because then the classes would end
+      // up in a nested `@layer` inside the generated `@utility`.
+      if (isInsideLayer(node)) {
+        node.replaceWith(node.nodes ?? [])
+        return
       }
+
+      node.name = 'layer'
+      node.params = 'utilities'
     })
   }
 
@@ -32,4 +38,13 @@ export function migrateVariantsDirective(): Plugin {
     postcssPlugin: '@tailwindcss/upgrade/migrate-variants-directive',
     OnceExit: migrate,
   }
+}
+
+function isInsideLayer(node: AtRule) {
+  let parent = node.parent
+  while (parent) {
+    if (parent.type === 'atrule' && (parent as AtRule).name === 'layer') return true
+    parent = parent.parent as typeof parent
+  }
+  return false
 }
