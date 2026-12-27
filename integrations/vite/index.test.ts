@@ -1958,6 +1958,66 @@ describe.each([['5.2.0'], ['^8']])('Using Vite %s', (version) => {
   )
 })
 
+test(
+  'rebuilds when an imported stylesheet is restored with an older timestamp',
+  {
+    fs: {
+      'package.json': json`
+        {
+          "type": "module",
+          "dependencies": {
+            "@tailwindcss/vite": "workspace:^",
+            "tailwindcss": "workspace:^"
+          },
+          "devDependencies": {
+            "vite": "^8"
+          }
+        }
+      `,
+      'src/index.css': css`
+        @import 'tailwindcss' source(none);
+        @import './theme.css';
+      `,
+      'src/theme.css': css`
+        .original {
+          color: red;
+        }
+      `,
+      'dev.mjs': js`
+        import tailwindcss from '@tailwindcss/vite'
+        import assert from 'node:assert/strict'
+        import { utimes, writeFile } from 'node:fs/promises'
+        import { createServer } from 'vite'
+
+        let server = await createServer({
+          plugins: [tailwindcss()],
+          server: { middlewareMode: true, watch: null },
+        })
+
+        try {
+          let client = server.environments.client
+          let url = '/src/index.css?direct'
+          await utimes('src/theme.css', 2000, 2000)
+          assert.ok((await client.transformRequest(url)).code.includes('.original'))
+
+          await writeFile('src/theme.css', '.restored { color: blue; }')
+          await utimes('src/theme.css', 1000, 1000)
+          client.moduleGraph.invalidateAll()
+
+          let { code } = await client.transformRequest(url)
+          assert.ok(code.includes('.restored'))
+          assert.ok(!code.includes('.original'))
+        } finally {
+          await server.close()
+        }
+      `,
+    },
+  },
+  async ({ exec }) => {
+    await exec('node dev.mjs')
+  },
+)
+
 // https://github.com/tailwindlabs/tailwindcss/issues/20501
 test(
   `finished builds don't keep their compilers in memory`,
