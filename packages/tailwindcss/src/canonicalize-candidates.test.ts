@@ -1450,6 +1450,21 @@ describe.each([['default'], ['with-variant'], ['important'], ['prefix']])('%s', 
     ],
     ['[--foo:_]', '[--foo:_]'],
 
+    // Keep whitespace around `+` and `-` when it's not added back when parsing
+    // the candidate again, e.g. `l-var(…)` is a function and `l-c` is an ident
+    ['bg-[oklch(from_red_calc(l_-_var(--x))_c_h)]', 'bg-[oklch(from_red_calc(l_-_var(--x))_c_h)]'],
+    ['bg-[oklch(from_red_calc(l_+_.1)_c_h)]', 'bg-[oklch(from_red_calc(l_+_.1)_c_h)]'],
+    ['bg-[oklch(from_red_calc((l_-_c)_*_2)_c_h)]', 'bg-[oklch(from_red_calc((l_-_c)*2)_c_h)]'],
+    ['w-[calc-size(auto,size_-_10px)]', 'w-[calc-size(auto,size_-_10px)]'],
+    ['w-[calc(100%_-_var(--x,1rem_+_2px))]', 'w-[calc(100%-var(--x,1rem_+_2px))]'],
+
+    // Drop whitespace around `+` and `-` when it's added back
+    ['bg-[oklch(from_red_calc(l_-_0.1)_c_h)]', 'bg-[oklch(from_red_calc(l-0.1)_c_h)]'],
+    ['w-[calc(100%_-_(var(--x)_+_var(--y)))]', 'w-[calc(100%-(var(--x)+var(--y)))]'],
+
+    // Drop whitespace around `+` in selectors
+    ['[&:has(a_+_b)]:flex', '[&:has(a+b)]:flex'],
+
     // Improve readability when whitespace was used for readability
     ['w-[calc(100%_-_calc(var(--spacing)*60))]', 'w-[calc(100%-(--spacing(60)))]'],
     ['w-[calc(100%_-_--spacing(60))]', 'w-[calc(100%-(--spacing(60)))]'],
