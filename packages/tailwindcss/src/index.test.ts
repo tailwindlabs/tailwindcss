@@ -2221,7 +2221,6 @@ describe('Parsing theme values from CSS', () => {
 
       .decoration-salad {
         -webkit-text-decoration-color: var(--text-decoration-color-salad);
-        -webkit-text-decoration-color: var(--text-decoration-color-salad);
         text-decoration-color: var(--text-decoration-color-salad);
       }
 
