@@ -77,9 +77,7 @@ export function buildDesignSystem(
   let parsedVariants = new DefaultMap((variant) => parseVariant(variant, designSystem))
   let cachedVariantOrder: Map<Variant, number> | null = null
   let cachedVariantOrderSize = -1
-  let parsedCandidates = new DefaultMap((candidate) =>
-    Array.from(parseCandidate(candidate, designSystem)),
-  )
+  let parsedCandidates = new DefaultMap((candidate) => parseCandidate(candidate, designSystem))
 
   let compiledAstNodes = new DefaultMap<number>((flags) => {
     return new DefaultMap<Candidate>((candidate) => {

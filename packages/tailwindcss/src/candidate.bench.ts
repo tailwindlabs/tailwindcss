@@ -16,15 +16,13 @@ const designSystem = buildDesignSystem(new Theme())
 describe('parsing', () => {
   bench('parseCandidate', () => {
     for (let candidate of candidates) {
-      Array.from(parseCandidate(candidate, designSystem))
+      parseCandidate(candidate, designSystem)
     }
   })
 })
 
 describe('Candidate cloning', async () => {
-  let parsedCanddiates = candidates.flatMap((candidate) =>
-    Array.from(parseCandidate(candidate, designSystem)),
-  )
+  let parsedCanddiates = candidates.flatMap((candidate) => parseCandidate(candidate, designSystem))
 
   bench('structuredClone', () => {
     for (let candidate of parsedCanddiates) {
