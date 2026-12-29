@@ -41,6 +41,10 @@ function isIgnoredThemeKey(themeKey: ThemeKey, namespace: ThemeKey) {
 export class Theme {
   public prefix: string | null = null
 
+  // How many variables were marked as used. Variables are never unmarked, so
+  // the same number means that the same variables are used.
+  public usedVariableCount = 0
+
   constructor(
     private values = new Map<
       string,
@@ -212,8 +216,11 @@ export class Theme {
     let value = this.values.get(key)
     if (!value) return false
     let isUsed = value.options & ThemeOptions.USED
+    if (isUsed) return false
+
     value.options |= ThemeOptions.USED
-    return !isUsed
+    this.usedVariableCount += 1
+    return true
   }
 
   resolve(
