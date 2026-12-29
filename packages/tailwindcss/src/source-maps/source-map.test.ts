@@ -760,6 +760,27 @@ test('@apply generates source maps', async ({ expect }) => {
   `)
 })
 
+test('@apply maps utilities to their original positions across whitespace and comments', async ({
+  expect,
+}) => {
+  let compiler = await compile('.foo {\r\n  @apply   flex /* underline */\r\n    underline;\r\n}', {
+    from: 'input.css',
+  })
+  compiler.build([])
+
+  let { mappings } = compiler.buildSourceMap()
+  expect(
+    mappings
+      .filter((m) => m.generatedPosition.line > 1)
+      .map(({ originalPosition: pos }) => [pos?.line, pos?.column]),
+  ).toEqual([
+    [2, 11],
+    [2, 15],
+    [3, 4],
+    [3, 13],
+  ])
+})
+
 test('@variant generates source maps', async ({ expect }) => {
   let { sources, annotations } = await run({
     input: css`
