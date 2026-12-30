@@ -234,6 +234,9 @@ function eventuallyUnquote(value: string) {
     if (currentChar === '\\' && (nextChar === quoteChar || nextChar === '\\')) {
       unquoted += nextChar
       i++
+    } else if (currentChar === quoteChar && value.slice(i + 1).trimStart()[0] === '/') {
+      // The closing quote is followed by a modifier, e.g. `theme('colors.red.500' / 50%)`
+      return unquoted + value.slice(i + 1)
     } else {
       unquoted += currentChar
     }

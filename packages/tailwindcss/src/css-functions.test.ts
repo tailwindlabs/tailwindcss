@@ -738,6 +738,45 @@ describe('theme(…)', () => {
         `)
       })
 
+      test("theme('colors.red.500' / 75%)", async () => {
+        expect(
+          await compileCss(css`
+            @theme {
+              --color-red-500: #f00;
+            }
+            .red {
+              color: theme('colors.red.500' / 75%);
+            }
+          `),
+        ).toMatchInlineSnapshot(`
+          "
+          .red {
+            color: oklab(62.7955% .224 .125 / .75);
+          }
+          "
+        `)
+      })
+
+      test('theme("colors.red.500"/75%)', async () => {
+        expect(
+          await compileCss(css`
+            @theme {
+              --color-red-500: #f00;
+            }
+            .red {
+              /* prettier-ignore */
+              color: theme("colors.red.500"/75%);
+            }
+          `),
+        ).toMatchInlineSnapshot(`
+          "
+          .red {
+            color: oklab(62.7955% .224 .125 / .75);
+          }
+          "
+        `)
+      })
+
       test('theme(colors.red.500/var(--opacity))', async () => {
         expect(
           await compileCss(css`
@@ -974,6 +1013,25 @@ describe('theme(…)', () => {
           "
           .red {
             color: red;
+          }
+          "
+        `)
+      })
+
+      test("theme('colors.red.500' / 75%, #00f)", async () => {
+        expect(
+          await compileCss(css`
+            @theme {
+              --color-red-500: #f00;
+            }
+            .red {
+              color: theme('colors.red.500' / 75%, #00f);
+            }
+          `),
+        ).toMatchInlineSnapshot(`
+          "
+          .red {
+            color: oklab(62.7955% .224 .125 / .75);
           }
           "
         `)
