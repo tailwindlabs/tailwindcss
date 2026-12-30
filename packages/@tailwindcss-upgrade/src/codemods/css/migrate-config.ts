@@ -44,7 +44,7 @@ export function migrateConfig(
       css += '\n@tw-bucket source {'
       for (let source of jsConfigMigration.sources) {
         let absolute = path.resolve(source.base, source.pattern)
-        css += `@source '${relativeToStylesheet(sheet, absolute)}';\n`
+        css += `@source ${source.negated ? 'not ' : ''}'${relativeToStylesheet(sheet, absolute)}';\n`
       }
       css += '}\n'
 

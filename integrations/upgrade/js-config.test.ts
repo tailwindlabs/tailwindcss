@@ -422,6 +422,114 @@ test(
 )
 
 test(
+  'negated `content` globs are migrated to `@source not`',
+  {
+    fs: {
+      'package.json': json`
+        {
+          "dependencies": {
+            "tailwindcss": "^3",
+            "@tailwindcss/upgrade": "workspace:^"
+          }
+        }
+      `,
+      '.gitignore': txt`node_modules`,
+      'tailwind.config.ts': ts`
+        import { type Config } from 'tailwindcss'
+
+        module.exports = {
+          content: [
+            '!./src/legacy/**',
+            './src/**/*.html',
+            './node_modules/my-external-lib/*.html',
+            '!./node_modules/my-external-lib/excluded.html',
+            '!./src/not-scanned.scss',
+
+            // Would also ignore the latest folder in v4
+            '!./src/**/*test*',
+          ],
+          theme: {},
+          plugins: [],
+        } satisfies Config
+      `,
+      'src/input.css': css`
+        @tailwind base;
+        @tailwind components;
+        @tailwind utilities;
+      `,
+      'src/index.html': html`
+        <div class="order-[0]"></div>
+      `,
+      'src/legacy/index.html': html`
+        <div class="order-[0]"></div>
+      `,
+      'src/latest/index.html': html`
+        <div class="order-[0]"></div>
+      `,
+      'src/test.html': html`
+        <div class="flex"></div>
+      `,
+      'node_modules/my-external-lib/included.html': html`
+        <div
+          class="underline"
+        ></div>
+      `,
+      'node_modules/my-external-lib/excluded.html': html`
+        <div class="flex"></div>
+      `,
+      'src/not-scanned.scss': '/* <div class="order-[0]"></div> */',
+    },
+  },
+  async ({ exec, fs, expect }) => {
+    await exec('pnpm exec upgrade')
+
+    expect(await fs.dumpFiles('src/**/*.{css,scss,html}')).toMatchInlineSnapshot(`
+      "
+      --- src/index.html ---
+      <div class="order-0"></div>
+
+      --- src/input.css ---
+      @import 'tailwindcss';
+
+      @source '../node_modules/my-external-lib/*.html';
+      @source not './legacy/**';
+      @source not '../node_modules/my-external-lib/excluded.html';
+
+      /*
+        The default border color has changed to \`currentcolor\` in Tailwind CSS v4,
+        so we've added these compatibility styles to make sure everything still
+        looks the same as it did with Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit border
+        color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        *,
+        ::after,
+        ::before,
+        ::backdrop,
+        ::file-selector-button {
+          border-color: var(--color-gray-200, currentcolor);
+        }
+      }
+
+      --- src/not-scanned.scss ---
+      /* <div class="order-[0]"></div> */
+
+      --- src/test.html ---
+      <div class="flex"></div>
+
+      --- src/latest/index.html ---
+      <div class="order-0"></div>
+
+      --- src/legacy/index.html ---
+      <div class="order-[0]"></div>
+      "
+    `)
+  },
+)
+
+test(
   'upgrades JS config files with plugins',
   {
     fs: {

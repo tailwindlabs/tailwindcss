@@ -320,7 +320,8 @@ async function run() {
             // `config.sources` (which came from `config.content` originally)
             if (version.isMajor(3)) {
               if (config?.sources) {
-                return config.sources.map((source) => ({ ...source, negated: false }))
+                // The negated sources are part of `compiler.sources`
+                return config.sources.filter((source) => !source.negated)
               }
 
               // When we don't have any sources, then we have to fallback to no
