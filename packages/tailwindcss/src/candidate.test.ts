@@ -2581,6 +2581,16 @@ for (let [inputVariant, outputVariant] of variants) {
 }
 
 describe('normalize candidates', () => {
+  it.each([
+    'bg-[image-set("my photo_2.jpg"_1x,"my_photo_3.jpg"_2x)]',
+    String.raw`bg-[image-set("dir\\\_a.png"_1x)]`,
+  ])('should round-trip quoted URLs in %s', (candidate) => {
+    let designSystem = buildDesignSystem(new Theme())
+    let [parsed] = designSystem.parseCandidate(candidate)
+
+    expect(designSystem.printCandidate(parsed)).toBe(candidate)
+  })
+
   test.each(combinations)('`%s` -> `%s`', async (candidate: string, result: string) => {
     let designSystem = await __unstable__loadDesignSystem('@tailwind utilities', {
       base: __dirname,
