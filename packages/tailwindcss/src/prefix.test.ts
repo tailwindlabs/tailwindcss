@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { compile } from '.'
 import plugin from './plugin'
-import { compileCss, run } from './test-utils/run'
+import { compileCss, pretty, run } from './test-utils/run'
 
 const css = String.raw
 
@@ -189,6 +189,75 @@ test('JS theme functions do not use the prefix', async () => {
     "
     .tw\\:my-custom {
       color: red;
+    }
+    "
+  `)
+})
+
+test('a JS config overrides the default theme when using a prefix', async () => {
+  let compiler = await compile(
+    css`
+      @theme default prefix(tw) {
+        --breakpoint-md: 48rem;
+        --color-blue-500: blue;
+        --color-red-500: red;
+      }
+      @tailwind utilities;
+      @config "./config.js";
+      @plugin "./plugin.js";
+    `,
+    {
+      async loadModule(id, base) {
+        return {
+          base,
+          path: '',
+          module: id.includes('config')
+            ? {
+                theme: {
+                  colors: { red: { 500: 'crimson' } },
+                  extend: { screens: { md: '900px' } },
+                },
+              }
+            : plugin(function ({ addUtilities, theme }) {
+                addUtilities({
+                  '.from-theme': { color: theme('colors.red.500'), width: theme('screens.md') },
+                })
+              }),
+        }
+      },
+    },
+  )
+
+  expect(
+    pretty(
+      compiler.build([
+        'tw:md:flex',
+        'tw:max-md:flex',
+        'tw:text-red-500',
+        'tw:from-theme',
+
+        // Removed, because the config replaces all the colors
+        'tw:text-blue-500',
+      ]),
+    ),
+  ).toMatchInlineSnapshot(`
+    "
+    .tw\\:from-theme {
+      color: crimson;
+      width: 900px;
+    }
+    .tw\\:text-red-500 {
+      color: crimson;
+    }
+    @media (width < 900px) {
+      .tw\\:max-md\\:flex {
+        display: flex;
+      }
+    }
+    @media (width >= 900px) {
+      .tw\\:md\\:flex {
+        display: flex;
+      }
     }
     "
   `)
