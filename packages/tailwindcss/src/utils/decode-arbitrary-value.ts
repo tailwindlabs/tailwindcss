@@ -55,7 +55,10 @@ function recursivelyDecodeArbitraryValues(ast: ValueParser.ValueAstNode[]) {
           break
         }
 
+        let isCssTheme = node.value === '--theme' || node.value.endsWith('_--theme')
+
         if (
+          isCssTheme ||
           node.value === 'var' ||
           node.value.endsWith('_var') ||
           node.value === 'theme' ||
@@ -65,7 +68,11 @@ function recursivelyDecodeArbitraryValues(ast: ValueParser.ValueAstNode[]) {
           for (let i = 0; i < node.nodes.length; i++) {
             // Don't decode underscores to spaces in the first argument of var()
             if (i == 0 && node.nodes[i].kind === 'word') {
-              node.nodes[i].value = convertUnderscoresToWhitespace(node.nodes[i].value, true)
+              let value = node.nodes[i].value
+              if (isCssTheme) {
+                value = value.replace(/(?<!\\)_+(inline_*)?$/, (m) => m.replaceAll('_', ' '))
+              }
+              node.nodes[i].value = convertUnderscoresToWhitespace(value, true)
               continue
             }
             recursivelyDecodeArbitraryValues([node.nodes[i]])
