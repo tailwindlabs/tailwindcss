@@ -314,6 +314,95 @@ test(
 )
 
 test(
+  '@tailwindcss/webpack loader reloads a config file that changes after a failed rebuild (watch)',
+  {
+    fs: {
+      'package.json': json`
+        {
+          "main": "./src/index.js",
+          "browser": "./src/index.js",
+          "dependencies": {
+            "css-loader": "^6",
+            "webpack": "^5",
+            "webpack-cli": "^5",
+            "mini-css-extract-plugin": "^2",
+            "tailwindcss": "workspace:^",
+            "@tailwindcss/webpack": "workspace:^"
+          }
+        }
+      `,
+      'webpack.config.js': js`
+        let MiniCssExtractPlugin = require('mini-css-extract-plugin')
+
+        module.exports = {
+          output: {
+            clean: true,
+          },
+          plugins: [new MiniCssExtractPlugin()],
+          module: {
+            rules: [
+              {
+                test: /.css$/i,
+                use: [MiniCssExtractPlugin.loader, 'css-loader', '@tailwindcss/webpack'],
+              },
+            ],
+          },
+        }
+      `,
+      'src/index.js': js`import '../styles/index.css'`,
+      'src/index.html': html`
+        <div class="flex"></div>
+      `,
+      // CommonJS config files stay in the `require` cache
+      'tailwind.config.js': js`
+        module.exports = {
+          theme: { extend: { colors: {} } },
+        }
+      `,
+      'styles/index.css': css`
+        @import 'tailwindcss/utilities' source('../src');
+        @config '../tailwind.config.js';
+      `,
+    },
+  },
+  async ({ fs, spawn, exec }) => {
+    // Generate the initial build so output CSS files exist on disk
+    await exec('pnpm webpack --mode=development')
+
+    let process = await spawn('pnpm webpack --mode=development --watch')
+    await process.onStdout((m) => m.includes('compiled successfully in'))
+
+    await fs.expectFileToContain('dist/main.css', ['.flex'])
+
+    // Use a color that isn't in the config yet
+    await fs.write(
+      'styles/index.css',
+      css`
+        @import 'tailwindcss/utilities' source('../src');
+        @config '../tailwind.config.js';
+
+        .btn {
+          @apply text-accent;
+        }
+      `,
+    )
+    await process.onStdout((m) => /compiled with \d+ errors? in/.test(m))
+
+    // Adding the color must fix the build
+    await fs.write(
+      'tailwind.config.js',
+      js`
+        module.exports = {
+          theme: { extend: { colors: { accent: 'blue' } } },
+        }
+      `,
+    )
+
+    await fs.expectFileToContain('dist/main.css', ['.flex', '.btn', 'color: blue'])
+  },
+)
+
+test(
   '@tailwindcss/webpack loader with @apply',
   {
     fs: {

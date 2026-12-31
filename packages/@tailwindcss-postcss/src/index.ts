@@ -144,7 +144,7 @@ function tailwindcss(opts: PluginOptions = {}): AcceptedPlugin {
 
           async function createCompiler() {
             DEBUG && I.start('Setup compiler')
-            if (context.fullRebuildPaths.length > 0 && !isInitialBuild) {
+            if (context.fullRebuildPaths.length > 0) {
               clearRequireCache(context.fullRebuildPaths)
             }
 

@@ -108,7 +108,7 @@ export default async function tailwindLoader(
 
     async function createCompiler() {
       DEBUG && I.start('Setup compiler')
-      if (context.fullRebuildPaths.length > 0 && !isInitialBuild) {
+      if (context.fullRebuildPaths.length > 0) {
         clearRequireCache(context.fullRebuildPaths)
       }
 
@@ -311,9 +311,12 @@ export default async function tailwindLoader(
     DEBUG && I.end(`[@tailwindcss/webpack] ${path.relative(base, inputFile)}`)
     callback(null, result)
   } catch (error) {
-    // Clear the cache entry on error to force a full rebuild next time
-    let key = getCacheKey(resourceId, options)
-    cache.delete(key)
+    // Clear the cache entry on error to force a full rebuild next time. Keep track
+    // of the files that were loaded, because CommonJS config files and plugins are
+    // still in the `require` cache and have to be cleared before the next build.
+    let { fullRebuildPaths } = getContextFromCache(resourceId, options)
+    cache.delete(getCacheKey(resourceId, options))
+    getContextFromCache(resourceId, options).fullRebuildPaths = fullRebuildPaths
 
     DEBUG && I.end(`[@tailwindcss/webpack] ${path.relative(base, inputFile)}`)
     callback(error as Error)
