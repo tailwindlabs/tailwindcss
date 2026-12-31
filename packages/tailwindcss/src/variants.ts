@@ -388,8 +388,8 @@ export function createVariants(theme: Theme): Variants {
     )
   }
 
-  staticVariant('*', [':is(& > *)'], { compounds: Compounds.Never })
-  staticVariant('**', [':is(& *)'], { compounds: Compounds.Never })
+  staticVariant('*', ['& > *'], { compounds: Compounds.Never })
+  staticVariant('**', ['& *'], { compounds: Compounds.Never })
 
   function negateConditions(ruleName: string, conditions: string[]) {
     return conditions.map((condition) => {
