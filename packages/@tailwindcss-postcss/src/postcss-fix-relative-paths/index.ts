@@ -24,7 +24,9 @@ export default function fixRelativePathsPlugin(): Plugin {
       return
     }
 
-    let value = atRule.params[0]
+    // `@source not "…"` has a keyword in front of the path
+    let notPrefix = /^not\s+/.exec(atRule.params)?.[0] ?? ''
+    let value = atRule.params.slice(notPrefix.length)
 
     let quote =
       value[0] === DOUBLE_QUOTE && value[value.length - 1] === DOUBLE_QUOTE
@@ -35,7 +37,7 @@ export default function fixRelativePathsPlugin(): Plugin {
     if (!quote) {
       return
     }
-    let glob = atRule.params.slice(1, -1)
+    let glob = value.slice(1, -1)
 
     // Handle eventual negative rules. We only support one level of negation.
     let negativePrefix = ''
@@ -61,7 +63,7 @@ export default function fixRelativePathsPlugin(): Plugin {
       relative = './' + relative
     }
 
-    atRule.params = quote + negativePrefix + relative + quote
+    atRule.params = notPrefix + quote + negativePrefix + relative + quote
     touched.add(atRule)
   }
 

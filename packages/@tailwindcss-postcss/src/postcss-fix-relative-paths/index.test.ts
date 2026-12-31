@@ -19,6 +19,8 @@ describe('fixRelativePathsPlugin', () => {
       "
       @source "../../example-project/src/**/*.ts";
       @source "!../../example-project/src/**/*.ts";
+      @source not "../../example-project/src/**/*.ts";
+      @source not inline("./flex");
       @plugin "../../example-project/src/plugin.js";
       @plugin "../../example-project/src/what\\"s-this.js";
       "
