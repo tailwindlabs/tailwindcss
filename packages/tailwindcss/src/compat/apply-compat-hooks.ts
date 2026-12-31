@@ -3,10 +3,12 @@ import { cssContext, styleRule, toCss, type AstNode } from '../ast'
 import type { DesignSystem } from '../design-system'
 import type { SourceLocation } from '../source-maps/source'
 import { segment } from '../utils/segment'
+import { toKeyPath } from '../utils/to-key-path'
 import { walk, WalkAction } from '../walk'
 import { applyConfigToTheme } from './apply-config-to-theme'
 import { applyKeyframesToTheme } from './apply-keyframes-to-theme'
 import { createCompatConfig } from './config/create-compat-config'
+import { isPlainObject } from './config/deep-merge'
 import { resolveConfig } from './config/resolve-config'
 import type { UserConfig } from './config/types'
 import { registerContainerCompat } from './container'
@@ -334,20 +336,29 @@ function upgradeToFullPluginSupport({
       resolvedValue = resolvedValue.DEFAULT
     }
 
-    // When a tuple is returned, return the first element
-    if (Array.isArray(resolvedValue) && resolvedValue.length === 2) {
-      return resolvedValue[0]
+    // When a tuple is returned, use the first element. An array with 2 strings is
+    // only a tuple in some namespaces, otherwise it's a list:
+    //
+    // - `fontSize.sm: ['0.875rem', { lineHeight: '1.25rem' }]` → tuple
+    // - `fontSize.sm: ['0.875rem', '1.25rem']` → tuple
+    // - `fontFamily.sans: ['Inter', 'sans-serif']` → list
+    if (
+      Array.isArray(resolvedValue) &&
+      resolvedValue.length === 2 &&
+      (isPlainObject(resolvedValue[1]) || ['fontSize', 'outline'].includes(toKeyPath(path)[0]))
+    ) {
+      resolvedValue = resolvedValue[0]
     }
 
     // Arrays get serialized into a comma-separated lists
-    else if (Array.isArray(resolvedValue)) {
+    if (Array.isArray(resolvedValue)) {
       return resolvedValue.join(', ')
     }
 
-    // Otherwise only allow string values here, objects (and namespace maps)
-    // are treated as non-resolved values for the CSS `theme()` function.
-    else if (typeof resolvedValue === 'string') {
-      return resolvedValue
+    // Otherwise only allow string and number values here, objects (and namespace
+    // maps) are treated as non-resolved values for the CSS `theme()` function.
+    else if (typeof resolvedValue === 'string' || typeof resolvedValue === 'number') {
+      return `${resolvedValue}`
     }
   }
 

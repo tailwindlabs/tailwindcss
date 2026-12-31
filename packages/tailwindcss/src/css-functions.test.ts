@@ -948,6 +948,61 @@ describe('theme(…)', () => {
             "
           `)
         })
+
+        test.each([
+          // Lists
+          ['fontFamily.two', 'Inter, sans-serif'],
+          ['fontFamily.three', 'Inter, Arial, sans-serif'],
+          ['boxShadow.two', '0 1px red, 0 2px blue'],
+          ['transitionProperty.two', 'height, width'],
+
+          // Tuples
+          ['fontFamily.tuple', 'Inter, sans-serif'],
+          ['fontSize.tuple', '1rem'],
+          ['fontSize.object', '1rem'],
+
+          // Numbers
+          ['zIndex.modal', '1000'],
+          ['zIndex.zero', '0'],
+        ])('theme(%s) → %s (config)', async (path, expected) => {
+          let compiler = await compile(
+            css`
+              @config "./my-config.js";
+              .example {
+                --value: theme(${path});
+                --value-with-fallback: theme(${path}, fallback);
+              }
+            `,
+            {
+              loadModule: async () => ({
+                path: '',
+                base: '/root',
+                module: {
+                  theme: {
+                    extend: {
+                      fontFamily: {
+                        two: ['Inter', 'sans-serif'],
+                        three: ['Inter', 'Arial', 'sans-serif'],
+                        tuple: ['Inter, sans-serif', { fontFeatureSettings: '"cv11"' }],
+                      },
+                      boxShadow: { two: ['0 1px red', '0 2px blue'] },
+                      transitionProperty: { two: ['height', 'width'] },
+                      fontSize: {
+                        tuple: ['1rem', '1.5rem'],
+                        object: ['1rem', { lineHeight: '1.5rem' }],
+                      },
+                      zIndex: { modal: 1000, zero: 0 },
+                    },
+                  },
+                },
+              }),
+            },
+          )
+
+          let result = compiler.build([])
+          expect(result).toContain(`--value: ${expected};`)
+          expect(result).toContain(`--value-with-fallback: ${expected};`)
+        })
       })
 
       test('theme(colors.unknown.500)', async () =>
