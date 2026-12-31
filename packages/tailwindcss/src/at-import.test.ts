@@ -37,6 +37,21 @@ test('can resolve relative @imports', async () => {
   `)
 })
 
+test('can resolve @imports in minified CSS', async () => {
+  let compiler = await compile('@import"https://example.com/font.css";@import"./foo.css";', {
+    base: '/root',
+    loadStylesheet: async () => ({
+      content: '.foo{color:red}',
+      base: '/root',
+      path: '',
+    }),
+  })
+
+  let result = compiler.build([])
+  expect(result).toContain('@import "https://example.com/font.css";')
+  expect(result).toContain('.foo {')
+})
+
 test('can recursively resolve relative @imports', async () => {
   async function loadStylesheet(id: string, base: string) {
     if (base === '/root' && id === './foo/bar.css') {
