@@ -1,7 +1,16 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
-import { compile } from '.'
+import { __unstable__loadDesignSystem, compile } from '.'
 import { compileCss, run } from './test-utils/run'
-import { isValidFunctionalUtilityName, isValidStaticUtilityName } from './utilities'
+import {
+  isValidFunctionalUtilityName,
+  isValidStaticUtilityName,
+  propertiesIn,
+  type Utility,
+} from './utilities'
+import { DefaultMap } from './utils/default-map'
+import { DATA_TYPES } from './utils/infer-data-type'
 
 const css = String.raw
 
@@ -31842,3 +31851,91 @@ describe('custom utilities', () => {
     `)
   })
 })
+
+// Canonicalization ignores utilities that can't set a property, so a missing
+// property would mean that a utility is never suggested.
+test('possible properties of core utilities are complete', async () => {
+  let designSystem = await __unstable__loadDesignSystem(
+    await fs.readFile(path.resolve(__dirname, '../theme.css'), 'utf8').then(
+      (theme) => css`
+        ${theme}
+        @theme {
+          --text-huge: 10rem;
+          --text-huge--line-height: 1;
+          --text-huge--letter-spacing: 1px;
+          --text-huge--font-weight: 900;
+          --font-fancy: 'Fancy';
+          --font-fancy--font-feature-settings: 'cv11';
+          --font-fancy--font-variation-settings: 'opsz' 32;
+          --color-huge-red: red;
+          --shadow-color: 0 0 1px red;
+        }
+        @tailwind utilities;
+      `,
+    ),
+  )
+
+  let arbitraryValues = [
+    // Lengths, numbers, percentages, …
+    ...['0', '1', '-1', '1.5', '3px', '-3px', '50%', '1/2', '45deg', '200ms', '1fr', '10px_20px'],
+    ...['1_2_3', '1_2_3_45deg', 'calc(1px+2px)', 'min(1px,2%)', 'larger', 'xx-large', 'thin'],
+    // Colors and images
+    ...['red', '#0088cc', '#0088cc80', 'rgb(0_0_0)', 'currentcolor', 'transparent', 'inherit'],
+    ...['url(a.png)', 'linear-gradient(red,blue)', 'image-set(url(a.png)_1x)', 'none'],
+    ...['0_0_4px_red', '0_0_4px_red,inset_0_1px_blue', 'in_oklch_shorter_hue', 'at_center'],
+    // Keywords
+    ...['center', 'top_left', 'cover', 'auto', '10px_auto', 'serif', "'Inter'", 'Inter,serif'],
+    // Unknown types, and type hints
+    ...['var(--x)', 'foo', 'theme(--spacing)', '--spacing(3)'],
+    ...DATA_TYPES.concat('size' as any, 'foo' as any).map((type) => `${type}:var(--x)`),
+  ]
+  let namedValues = ['0', '1', '1.5', '7', '50%', '1/2', 'huge', 'sm', 'color', 'none', 'full']
+  let values = [
+    ...arbitraryValues.map((value) => `-[${value}]`),
+    ...namedValues.map((value) => `-${value}`),
+    '-(--x)',
+    '',
+  ]
+  let modifiers = ['', '/50', '/tight', '/foo', '/[3px]']
+
+  let possibleProperties = new DefaultMap(
+    (utility: Utility) => utility.possibleProperties?.() ?? 'unknown',
+  )
+  let missing = new Set<string>()
+  let unknown = new Set<string>()
+  function check(candidateString: string) {
+    for (let candidate of designSystem.parseCandidate(candidateString)) {
+      if (candidate.kind !== 'functional') continue
+      for (let utility of designSystem.utilities.get(candidate.root)) {
+        if (utility.kind !== 'functional') continue
+        let nodes = utility.compileFn(candidate)
+        if (!nodes) continue
+
+        let known = possibleProperties.get(utility)
+        if (known === 'unknown') {
+          unknown.add(candidate.root)
+          continue
+        }
+        for (let property of propertiesIn(nodes)) {
+          if (!known.has(property)) missing.add(`${candidateString}: ${property}`)
+        }
+      }
+    }
+  }
+
+  for (let root of designSystem.utilities.keys('functional')) {
+    for (let value of values) {
+      for (let modifier of modifiers) check(`${root}${value}${modifier}`)
+    }
+  }
+  for (let [className, { modifiers }] of designSystem.getClassList()) {
+    for (let modifier of ['', '/50', '/[3px]', ...modifiers.slice(0, 2).map((x) => `/${x}`)]) {
+      check(`${className}${modifier}`)
+    }
+  }
+
+  expect(Array.from(missing)).toEqual([])
+
+  // `max-w-screen` has no completions that tell which values are supported
+  expect(Array.from(unknown)).toEqual(['max-w-screen'])
+}, 25_000)

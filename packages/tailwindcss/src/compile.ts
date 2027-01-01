@@ -384,7 +384,7 @@ function isFallbackUtility(utility: Utility) {
   return types.length > 1 && types.includes('any')
 }
 
-function compileBaseUtility(candidate: Candidate, designSystem: DesignSystem) {
+export function compileBaseUtility(candidate: Candidate, designSystem: DesignSystem) {
   if (candidate.kind === 'arbitrary') {
     let value: string | null = candidate.value
 

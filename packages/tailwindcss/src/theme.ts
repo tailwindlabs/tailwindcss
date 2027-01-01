@@ -41,6 +41,8 @@ function isIgnoredThemeKey(themeKey: ThemeKey, namespace: ThemeKey) {
 export class Theme {
   public prefix: string | null = null
 
+  private keysByNamespace = new Map<ThemeKey, string[]>()
+
   constructor(
     private values = new Map<
       string,
@@ -58,6 +60,8 @@ export class Theme {
   }
 
   add(key: string, value: string, options = ThemeOptions.NONE, src?: Declaration['src']): void {
+    this.keysByNamespace.clear()
+
     if (key.endsWith('-*')) {
       if (value !== 'initial') {
         throw new Error(`Invalid theme value \`${value}\` for namespace \`${key}\``)
@@ -89,19 +93,27 @@ export class Theme {
     let keys: string[] = []
 
     for (let namespace of themeKeys) {
-      let prefix = `${namespace}-`
+      let keysInNamespace = this.keysByNamespace.get(namespace)
+      if (keysInNamespace === undefined) {
+        keysInNamespace = []
+        let prefix = `${namespace}-`
 
-      for (let key of this.values.keys()) {
-        if (!key.startsWith(prefix)) continue
+        for (let key of this.values.keys()) {
+          if (!key.startsWith(prefix)) continue
 
-        if (key.indexOf('--', 2) !== -1) continue
+          if (key.indexOf('--', 2) !== -1) continue
 
-        if (isIgnoredThemeKey(key as ThemeKey, namespace)) {
-          continue
+          if (isIgnoredThemeKey(key as ThemeKey, namespace)) {
+            continue
+          }
+
+          keysInNamespace.push(key.slice(prefix.length))
         }
 
-        keys.push(key.slice(prefix.length))
+        this.keysByNamespace.set(namespace, keysInNamespace)
       }
+
+      for (let key of keysInNamespace) keys.push(key)
     }
 
     return keys
@@ -147,6 +159,8 @@ export class Theme {
   }
 
   clearNamespace(namespace: string, clearOptions: ThemeOptions) {
+    this.keysByNamespace.clear()
+
     let ignored = ignoredThemeKeyMap.get(namespace) ?? []
 
     outer: for (let key of this.values.keys()) {

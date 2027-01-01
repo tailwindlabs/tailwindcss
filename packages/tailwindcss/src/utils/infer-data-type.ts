@@ -41,6 +41,8 @@ const checks: Record<DataType, (value: string) => boolean> = {
   vector: isVector,
 }
 
+export const DATA_TYPES = Object.keys(checks) as DataType[]
+
 /**
  * Determine the type of `value` using syntax rules from CSS specs.
  */

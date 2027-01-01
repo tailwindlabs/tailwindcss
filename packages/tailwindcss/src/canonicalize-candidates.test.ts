@@ -2334,7 +2334,7 @@ describe('regressions', () => {
     expect(designSystem.canonicalizeCandidates(['[&:is(.foo)]:flex'])).toEqual(['foo:flex'])
   })
 
-  test('reuses dynamic utility lookups across candidate collapse groups', async () => {
+  test('indexes the utilities once per design system', async () => {
     let designSystem = await __unstable__loadDesignSystem(
       css`
         @tailwind utilities;
@@ -2351,11 +2351,7 @@ describe('regressions', () => {
       rem: 16,
     }
 
-    // Warm the pre-computed utilities, which walk the functional utilities
-    // once. A single candidate doesn't collapse, so this doesn't compute any
-    // dynamic utility lookups yet.
-    designSystem.canonicalizeCandidates(['mt-2'], options)
-
+    using classListSpy = vi.spyOn(designSystem, 'getClassList')
     using keysSpy = vi.spyOn(designSystem.utilities, 'keys')
 
     expect(
@@ -2365,19 +2361,99 @@ describe('regressions', () => {
       ),
     ).toEqual(['my-2', 'hover:my-2', 'focus:my-2'])
 
-    // One walk for each distinct candidate (`mt-2` and `mb-2`), not one for each
-    // variant group.
-    let functionalKeysCalls = keysSpy.mock.calls.filter((args) => args[0] === 'functional').length
-    expect(functionalKeysCalls).toBe(2)
-
-    // Re-running with repeated candidates across another variant group reuses the cached lookups
-    // without invoking `utilities.keys('functional')` again.
+    // Other values don't need to go through all the utilities again
     let countBefore = keysSpy.mock.calls.length
-    expect(designSystem.canonicalizeCandidates(['active:mt-2', 'active:mb-2'], options)).toEqual([
-      'active:my-2',
+    expect(designSystem.canonicalizeCandidates(['mt-[3cqw]', 'mb-[3cqw]'], options)).toEqual([
+      'my-[3cqw]',
     ])
-    let countAfter = keysSpy.mock.calls.length
-    expect(countAfter).toBe(countBefore)
+    expect(designSystem.canonicalizeCandidates(['[letter-spacing:3cqw]'], options)).toEqual([
+      'tracking-[3cqw]',
+    ])
+    expect(keysSpy.mock.calls.length).toBe(countBefore)
+
+    // Going through the full class list is slow
+    expect(classListSpy).not.toHaveBeenCalled()
+  })
+
+  test('prefers positive utilities when collapsing to zero', async () => {
+    let designSystem = await __unstable__loadDesignSystem(
+      css`
+        @tailwind utilities;
+        @theme {
+          --spacing: 0.25rem;
+        }
+      `,
+      { base: __dirname },
+    )
+
+    expect(
+      designSystem.canonicalizeCandidates(['top-0', 'inset-[3px]', 'bottom-0', 'left-0'], {
+        collapse: true,
+        logicalToPhysical: true,
+      }),
+    ).toEqual(['inset-[3px]', 'left-0', 'inset-y-0'])
+    expect(
+      designSystem.canonicalizeCandidates(['mt-0', 'mb-0'], {
+        collapse: true,
+        logicalToPhysical: true,
+      }),
+    ).toEqual(['my-0'])
+  })
+
+  test('finds utilities of plugins that set different properties based on the value', async () => {
+    let designSystem = await __unstable__loadDesignSystem(
+      css`
+        @tailwind utilities;
+        @plugin 'my-plugin';
+      `,
+      {
+        base: __dirname,
+        async loadModule() {
+          return {
+            path: '',
+            base: __dirname,
+            module: plugin(({ matchUtilities }) => {
+              matchUtilities({
+                magic: (value: string): Record<string, string> =>
+                  value.endsWith('cqw') ? { 'ruby-overhang': value } : { color: value },
+              })
+            }),
+          }
+        },
+      },
+    )
+
+    expect(designSystem.canonicalizeCandidates(['[ruby-overhang:3cqw]'])).toEqual(['magic-[3cqw]'])
+  })
+
+  test('only computes the signature of utilities that can set the same properties', async () => {
+    let designSystem = await __unstable__loadDesignSystem(
+      css`
+        @tailwind utilities;
+        @theme {
+          --spacing: 0.25rem;
+        }
+      `,
+      { base: __dirname },
+    )
+
+    // Pre-compute the signatures of the utilities in the class list
+    designSystem.canonicalizeCandidates(['[margin-top:3cqw]'])
+
+    // Computing the signature of a utility applies it with `@apply`, which checks
+    // whether the utility is disabled.
+    using has = vi.spyOn(designSystem.invalidCandidates, 'has')
+
+    expect(designSystem.canonicalizeCandidates(['[letter-spacing:1px]'])).toEqual([
+      'tracking-[1px]',
+    ])
+    expect(has).toHaveBeenCalledWith('tracking-[1px]')
+
+    // These utilities are tried before `tracking-[1px]`, but they set other
+    // properties than `letter-spacing`.
+    expect(has).not.toHaveBeenCalledWith('inset-[1px]')
+    expect(has).not.toHaveBeenCalledWith('w-[1px]')
+    expect(has).not.toHaveBeenCalledWith('text-[1px]')
   })
 })
 
