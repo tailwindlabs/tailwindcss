@@ -30163,6 +30163,66 @@ describe('custom utilities', () => {
     `)
   })
 
+  test.each([
+    ['background: white', 'bg-[red]', '.bg-\\[red\\]'],
+    ['border: 1px solid black', 'border-[blue]', '.border-\\[blue\\]'],
+    ['border-inline: 1px solid black', 'border-l-[blue]', '.border-l-\\[blue\\]'],
+    ['border-top: 1px solid black', 'border-t-[blue]', '.border-t-\\[blue\\]'],
+    ['font: 700 1rem serif', 'text-[2rem]', '.text-\\[2rem\\]'],
+    ['transition: opacity 150ms', 'duration-500', '.duration-500'],
+    ['text-decoration: underline', 'decoration-[red]', '.decoration-\\[red\\]'],
+    ['list-style: square', 'list-inside', '.list-inside'],
+    ['flex-flow: row wrap', 'flex-col', '.flex-col'],
+    ['mask: url(a.png)', 'mask-[url(b.png)]', '.mask-\\[url\\(b\\.png\\)\\]'],
+  ])(
+    'a custom utility with `%s` is sorted before `%s`',
+    async (declaration, candidate, selector) => {
+      let output = await run(
+        ['custom', candidate],
+        css`
+          @utility custom {
+            ${declaration};
+          }
+          @tailwind utilities;
+        `,
+      )
+
+      expect(output.indexOf('.custom {')).toBeGreaterThan(-1)
+      expect(output.indexOf(selector)).toBeGreaterThan(output.indexOf('.custom {'))
+    },
+  )
+
+  test('custom utilities with a per-side border shorthand are sorted after all-side border utilities', async () => {
+    let output = await run(
+      ['accent', 'border-2'],
+      css`
+        @utility accent {
+          border-top: 4px solid red;
+        }
+        @tailwind utilities;
+      `,
+    )
+
+    expect(output.indexOf('.border-2 {')).toBeLessThan(output.indexOf('.accent {'))
+  })
+
+  test('custom utilities with a broader border shorthand are sorted before narrower ones', async () => {
+    let output = await run(
+      ['a-narrow', 'b-broad'],
+      css`
+        @utility a-narrow {
+          border-left: 1px solid blue;
+        }
+        @utility b-broad {
+          border-inline: 1px solid black;
+        }
+        @tailwind utilities;
+      `,
+    )
+
+    expect(output.indexOf('.b-broad {')).toBeLessThan(output.indexOf('.a-narrow {'))
+  })
+
   test('custom utilities must use a valid name definitions', async () => {
     await expect(() =>
       compile(css`
