@@ -27478,6 +27478,21 @@ test('text-shadow', async () => {
   ).toEqual('')
 })
 
+test.each(['shadow', 'inset-shadow', 'text-shadow', 'drop-shadow'])(
+  '%s distinguishes a leading color from a standalone color',
+  async (utility) => {
+    let { build } = await compile('@tailwind utilities;')
+    let css = build([
+      `${utility}-[#0004_0_4px_8px]`,
+      `${utility}-[rgb(0_0_0_/_0.3)_1px_2px]`,
+      `${utility}-[rgb(0_0_0_/_0.5)]`,
+    ])
+    expect(css).toContain(`var(--tw-${utility}-color, #0004) 0 4px 8px`)
+    expect(css).toContain(`var(--tw-${utility}-color, rgb(0 0 0 / 0.3)) 1px 2px`)
+    expect(css).toContain(`--tw-${utility}-color: rgb(0 0 0 / 0.5)`)
+  },
+)
+
 test('shadow', async () => {
   expect(
     await run(
