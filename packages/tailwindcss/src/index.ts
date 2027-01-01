@@ -160,6 +160,7 @@ async function parseCss(
   let customVariantDependencies = new Map<string, Set<string>>()
   let customUtilities: ((designSystem: DesignSystem) => void)[] = []
   let firstThemeRule = null as StyleRule | null
+  let hasTheme = false
   let utilitiesNode = null as AtRule | null
   let variantNodes: AtRule[] = []
   let sources: { base: string; pattern: string; negated: boolean }[] = []
@@ -589,6 +590,14 @@ async function parseCss(
         )
       })
 
+      hasTheme = true
+
+      // A `@theme` in a `@reference`-ed stylesheet is not printed, so it can't
+      // hold the theme variables of the stylesheet itself.
+      if (ctx.context.reference) {
+        return WalkAction.ReplaceSkip([])
+      }
+
       // Keep a reference to the first `@theme` rule to update with the full
       // theme later, and delete any other `@theme` rules.
       if (!firstThemeRule) {
@@ -652,6 +661,16 @@ async function parseCss(
     customUtility(designSystem)
   }
 
+  if (hasTheme) {
+    let keyframesRules = designSystem.theme.getKeyframes()
+    for (let keyframes of keyframesRules) {
+      // Wrap `@keyframes` in `AtRoot` so they are hoisted out of `:root` when
+      // printing. We push it to the top-level of the AST so that an eventual
+      // `@reference` does not cut it out when printing the document.
+      ast.push(context({ theme: true }, [atRoot([keyframes])]))
+    }
+  }
+
   // Output final set of theme variables at the position of the first
   // `@theme` rule.
   if (firstThemeRule) {
@@ -662,14 +681,6 @@ async function parseCss(
       let node = decl(escape(key), value.value)
       node.src = value.src
       nodes.push(node)
-    }
-
-    let keyframesRules = designSystem.theme.getKeyframes()
-    for (let keyframes of keyframesRules) {
-      // Wrap `@keyframes` in `AtRoot` so they are hoisted out of `:root` when
-      // printing. We push it to the top-level of the AST so that an eventual
-      // `@reference` does not cut it out when printing the document.
-      ast.push(context({ theme: true }, [atRoot([keyframes])]))
     }
 
     firstThemeRule.nodes = [context({ theme: true }, nodes)]

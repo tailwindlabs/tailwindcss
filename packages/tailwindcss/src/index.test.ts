@@ -5917,6 +5917,48 @@ describe('`@reference "…" imports`', () => {
     `)
   })
 
+  test('emits the variables of a `@theme` that comes after a `@reference`', async () => {
+    let loadStylesheet = async (id: string, base = '/root') => {
+      if (id !== './theme.css') throw new Error('unreachable')
+
+      return {
+        base,
+        path: '',
+        content: css`
+          @theme {
+            --color-red: red;
+          }
+        `,
+      }
+    }
+
+    expect(
+      await compileCss(
+        css`
+          @reference './theme.css';
+          @theme {
+            --color-brand: #08c;
+          }
+          .bar {
+            @apply text-red bg-brand;
+          }
+        `,
+        { loadStylesheet },
+      ),
+    ).toMatchInlineSnapshot(`
+      "
+      :root, :host {
+        --color-brand: #08c;
+      }
+
+      .bar {
+        background-color: var(--color-brand);
+        color: var(--color-red, red);
+      }
+      "
+    `)
+  })
+
   test('emits CSS variable fallback and keyframes defined inside @reference-ed files', async () => {
     let loadStylesheet = async (id: string, base = '/root') => {
       switch (id) {
