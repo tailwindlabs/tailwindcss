@@ -139,6 +139,18 @@ test('extracts path from @import nodes', async () => {
   `)
 })
 
+test.each([
+  ['http://example.com/style.css'],
+  ['https://example.com/style.css'],
+  ['//example.com/style.css'],
+  ['//fonts.googleapis.com/css2?family=Inter&display=swap'],
+])('external imports are passed-through: %s', async (uri) => {
+  let loadStylesheet = () => Promise.reject(new Error('Unexpected stylesheet'))
+  let compiler = await compile(`@import "${uri}" layer(fonts) screen;`, { loadStylesheet })
+
+  expect(compiler.build([])).toContain(`@import "${uri}" layer(fonts) screen;`)
+})
+
 test('url() imports are passed-through', async () => {
   expect(
     await compileCss(

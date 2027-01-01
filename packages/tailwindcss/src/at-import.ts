@@ -38,6 +38,7 @@ export async function substituteAtImports(
       // Skip importing data or remote URIs
       if (uri.startsWith('data:')) return
       if (uri.startsWith('http://') || uri.startsWith('https://')) return
+      if (uri.startsWith('//')) return
 
       let contextNode = context({}, [])
 
