@@ -1841,9 +1841,10 @@ function allVariablesAreUsed(
     return true
   }
 
-  let replacementAsCss = designSystem
-    .candidatesToCss([designSystem.printCandidate(replacement)])
-    .join('\n')
+  // Compare variable references before inlining, just like utility signatures.
+  let replacementAsCss = temporarilyDisableThemeInline(designSystem, () =>
+    designSystem.candidatesToCss([designSystem.printCandidate(replacement)]).join('\n'),
+  )
 
   let isSafeMigration = true
   walk(ValueParser.parse(value), (node) => {
@@ -3273,7 +3274,9 @@ function createUtilityPropertiesCache(
       if (parsed.length === 0) return localPropertyValueLookup
 
       try {
-        let ast = designSystem.compileAstNodes(parsed[0]).map((x) => cloneAstNode(x.node))
+        let ast = temporarilyDisableThemeInline(designSystem, () =>
+          designSystem.compileAstNodes(parsed[0]).map((x) => cloneAstNode(x.node)),
+        )
         walk(canonicalizeAst(designSystem, ast, options), (node) => {
           if (node.kind === 'declaration') {
             localPropertyValueLookup.get(node.property).add(node.value!)
@@ -3732,7 +3735,7 @@ function temporarilyDisableThemeInline<T>(designSystem: DesignSystem, cb: () => 
 
   try {
     // Run the callback with the `@theme inline` feature disabled
-    return cb()
+    return designSystem.withCompileAstFlags(CompileAstFlags.ThemeInlineDisabled, cb)
   } finally {
     // Restore the `@theme inline` to the original value
     // @ts-expect-error We are monkey-patching a method that's private
