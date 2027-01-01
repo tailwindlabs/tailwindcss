@@ -815,6 +815,10 @@ describe('optimization', () => {
       ['*', '&*', ':is(*)*'], // Invalid CSS
       ['*', '*&', '*'],
 
+      ['* > .item', '&.active', '* > .item.active'],
+      ['*:not(.x)', '&:hover', '*:not(.x):hover'],
+      ['*[attribute]', '&.class', '*[attribute].class'],
+
       ['&', '&element', ':is(:scope)element'], // Invalid CSS
       ['&', 'element&', 'element:scope'],
       ['&', '&.class', ':scope.class'],

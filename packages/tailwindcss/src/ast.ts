@@ -1747,7 +1747,10 @@ export function handleNesting(ast: AstNode[]): AstNode[] {
             ctx.index === 0 &&
             ctx.siblings.length > 1 &&
             ctx.parent?.kind === 'compound' &&
-            SelectorParser.isUniversalSelector(node)
+            // The `&` was replaced with the whole parent selector on enter, so
+            // only drop a node that is exactly `*`, e.g. not `* > .item`
+            node.kind === 'selector' &&
+            node.value === '*'
           ) {
             let next = ctx.siblings[1]
             if (next.kind === 'selector' && next.value.charCodeAt(0) === PIPE) {
