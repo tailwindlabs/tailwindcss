@@ -498,6 +498,29 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
       return a < z ? -1 : 1
     }
 
+    // A combination is only compared with its replacement, but the other
+    // candidates in the group end up in the same CSS. One of them can sit in
+    // between the candidates of the combination and override some of them.
+    //
+    // Logical properties like `padding-block` and physical properties like
+    // `padding-top` can override each other, so compare the whole group with
+    // the logical properties expanded to physical ones.
+    let groupSignatures = designSystem.storage[UTILITY_SIGNATURE_KEY].get(
+      designSystem.storage[SIGNATURE_OPTIONS_KEY].get(signatureOptions.rem).get(
+        signatureOptions.features | SignatureFeatures.LogicalToPhysical,
+      ),
+    )
+    function groupSignature(group: Set<string>) {
+      return groupSignatures.get(
+        Array.from(group)
+          .map((candidate) =>
+            prefix && !candidate.startsWith(prefix) ? `${prefix}${candidate}` : candidate,
+          )
+          .sort((a, z) => a.localeCompare(z))
+          .join(' '),
+      )
+    }
+
     // Let's try to actually collapse them now.
     let result = new Set<string>(candidates)
     let drop = new Set<string>()
@@ -541,6 +564,25 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
           // `--spacing-card`.
           if (
             !usesSameThemeVariables(themeVariables.get(collapsed), themeVariables.get(replacement))
+          ) {
+            continue // Not a safe replacement
+          }
+
+          // The replacement also has to generate the same CSS together with
+          // the other candidates. E.g.: `p-4 pt-4` on its own becomes `p-4`,
+          // but in `p-4 py-2 pt-4` the `py-2` overrides the top padding of
+          // `p-4`, and `pt-4` sets it back.
+          let replaced = new Set(combo.map((idx) => candidates[idx]))
+          let others = new Set<string>()
+          for (let candidate of result) {
+            if (drop.has(candidate) || replaced.has(candidate)) continue
+            if (typeof groupSignatures.get(candidate) !== 'string') continue
+            others.add(candidate)
+          }
+          if (
+            others.size > 0 &&
+            groupSignature(new Set([...others, ...replaced])) !==
+              groupSignature(new Set([...others, replacement]))
           ) {
             continue // Not a safe replacement
           }
