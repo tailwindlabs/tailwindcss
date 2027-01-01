@@ -775,7 +775,12 @@ export function handleNesting(ast: AstNode[]): AstNode[] {
     params: string,
     src: SourceLocation | undefined,
     dst: SourceLocation | undefined,
+    source: AtRule,
   ][] = []
+
+  // Every anonymous `@layer` is a separate layer, so emitted anonymous layers
+  // can only be merged when they come from the same `@layer` in the input.
+  let anonymousLayerSources = new WeakMap<AstNode, AtRule>()
 
   // The current "nodes" we can push to
   let nodes = null as AstNode[] | null
@@ -1252,7 +1257,7 @@ export function handleNesting(ast: AstNode[]): AstNode[] {
               }
             }
 
-            atRuleStack.push([node.name, params, node.src, node.dst])
+            atRuleStack.push([node.name, params, node.src, node.dst, node])
           }
 
           // If we can't hoist them, emit them immediately as-is
@@ -1428,6 +1433,9 @@ export function handleNesting(ast: AstNode[]): AstNode[] {
             if (lastNode.kind !== 'at-rule') break
             if (lastNode.name !== atRule[0]) break
             if (lastNode.params !== atRule[1]) break
+            if (atRule[0] === '@layer' && atRule[1] === '') {
+              if (anonymousLayerSources.get(lastNode) !== atRule[4]) break
+            }
 
             atRuleOffset++
             target = lastNode.nodes
@@ -1479,10 +1487,11 @@ export function handleNesting(ast: AstNode[]): AstNode[] {
       // ignore `offset` amount of nodes since the `root`/`nodes` will already
       // point to a nested node.
       for (let i = atRuleStack.length - 1; i >= atRuleOffset; --i) {
-        let [name, params, src, dst] = atRuleStack[i]
+        let [name, params, src, dst, source] = atRuleStack[i]
 
         root = atRule(name, params, root ? [root] : nodes)
         if (src || dst) Object.assign(root, { src, dst })
+        if (name === '@layer' && params === '') anonymousLayerSources.set(root, source)
       }
 
       // Track the root node in the AST

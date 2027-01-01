@@ -325,6 +325,8 @@ function mergeInto(list: AstNode[], node: AstNode, merged: Set<AstNode[]>, isRoo
     HOISTABLE_AT_RULES.has(node.name) &&
     last.name === node.name &&
     last.params === node.params &&
+    // Every anonymous `@layer` is a separate layer
+    !(node.name === '@layer' && node.params === '') &&
     last.nodes.length > 0 &&
     node.nodes.length > 0
   ) {

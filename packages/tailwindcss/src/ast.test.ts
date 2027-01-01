@@ -1712,6 +1712,37 @@ describe('optimization', () => {
       `)
     })
 
+    it('should not merge adjacent anonymous @layer rules', async () => {
+      expect(
+        optimize(css`
+          @layer {
+            #a {
+              color: red;
+            }
+          }
+
+          @layer {
+            .card {
+              color: blue;
+            }
+          }
+        `),
+      ).toMatchInlineSnapshot(`
+        "
+        @layer {
+          #a {
+            color: red;
+          }
+        }
+        @layer {
+          .card {
+            color: blue;
+          }
+        }
+        "
+      `)
+    })
+
     it('should not get rid of `:is(…)` when the compound selector is part of a complex selector', async () => {
       expect(
         optimize(css`
