@@ -2,6 +2,7 @@ import type { DesignSystem } from './design-system'
 import { decodeArbitraryValue } from './utils/decode-arbitrary-value'
 import { DefaultMap } from './utils/default-map'
 import { isValidArbitrary } from './utils/is-valid-arbitrary'
+import { addWhitespaceAroundMathOperators } from './utils/math-operators'
 import { segment } from './utils/segment'
 import type { ValueFunctionNode } from './value-parser'
 import * as ValueParser from './value-parser'
@@ -1169,6 +1170,15 @@ const printArbitraryValueCache = new DefaultMap<string, string>((input) => {
       let nextNext = ctx.siblings[idx + 2]
       if (nextNext && symbols.has(nextNext.value)) return
 
+      // `calc(l - var(--x))`
+      //         ^ node, the whitespace around it can be significant
+      if (
+        (node.value === '+' || node.value === '-') &&
+        !isWhitespaceRestored(previousPrevious, node, nextNext, ctx.path())
+      ) {
+        return
+      }
+
       drop.add(previous)
       drop.add(next)
     }
@@ -1242,6 +1252,56 @@ const printArbitraryValueCache = new DefaultMap<string, string>((input) => {
 })
 export function printArbitraryValue(input: string) {
   return printArbitraryValueCache.get(input)
+}
+
+// Functions that contain a selector or `An+B`. A `+` or `-` in there is not a
+// math operator, so the whitespace around it is never significant.
+const SELECTOR_FUNCTIONS = new Set([
+  'has',
+  'host',
+  'host-context',
+  'is',
+  'not',
+  'nth-child',
+  'nth-last-child',
+  'nth-last-of-type',
+  'nth-of-type',
+  'slotted',
+  'where',
+])
+
+// In a math expression, CSS requires whitespace around `+` and `-`. We can only
+// print them without whitespace if parsing the printed value adds it back:
+//
+// - `calc(100% - 2rem)` → `calc(100%-2rem)` → `calc(100% - 2rem)`
+// - `calc(l - var(--x))` → `calc(l-var(--x))`, which calls a function `l-var(…)`
+function isWhitespaceRestored(
+  left: ValueParser.ValueAstNode | undefined,
+  operator: ValueParser.ValueAstNode,
+  right: ValueParser.ValueAstNode | undefined,
+  path: ValueParser.ValueAstNode[],
+) {
+  // Not in a function, e.g. the `+` combinator in `& + p`
+  if (path.length === 0) return true
+
+  // Find the function we are in. Only parentheses, e.g. `(1px + 2px)`, end up in
+  // a `calc(…)` when they are used in a negative utility.
+  let fn = 'calc'
+  for (let i = path.length - 1; i >= 0; i--) {
+    if (path[i].value === '') continue
+    fn = path[i].value
+    break
+  }
+
+  if (SELECTOR_FUNCTIONS.has(fn)) return true
+
+  let lhs = left ? ValueParser.toCss([left]) : ''
+  let rhs = right ? ValueParser.toCss([right]) : ''
+
+  return (
+    addWhitespaceAroundMathOperators(`${fn}(${lhs}${operator.value}${rhs})`) ===
+    addWhitespaceAroundMathOperators(`${fn}(${lhs} ${operator.value} ${rhs})`)
+  )
 }
 
 const simplifyArbitraryVariantCache = new DefaultMap<string, string>((input) => {
