@@ -2669,12 +2669,40 @@ function optimizeArbitraryValueExpressions(
   candidate: Candidate,
   options: InternalCanonicalizeOptions,
 ): Candidate {
-  if (candidate.kind !== 'functional' || candidate.value?.kind !== 'arbitrary') {
+  let designSystem = options.designSystem
+  let hasSameSignature = designSystem.storage[COMPARE_CANDIDATES_KEY].get(options.signatureOptions)
+
+  // Constant fold the `calc(…)` of an arbitrary property as well, so that the
+  // next steps see the same value as they would for an arbitrary value.
+  //
+  // E.g.: `[flex-grow:calc(1*2)]` → `[flex-grow:2]` → `grow-2`
+  //
+  // We keep the value of a custom property as-is, because it is not known where
+  // the value will be used.
+  if (candidate.kind === 'arbitrary') {
+    if (candidate.property[0] === '-' && candidate.property[1] === '-') {
+      return candidate
+    }
+
+    let valueAst = ValueParser.parse(candidate.value)
+    if (valueAst.length === 1 && valueAst[0].kind === 'function' && valueAst[0].value === 'calc') {
+      let [folded, foldedValueAst] = constantFoldDeclarationAst(valueAst, null, false)
+      if (folded) {
+        let replacement = cloneCandidate(candidate)
+        replacement.value = ValueParser.toCss(foldedValueAst)
+
+        if (hasSameSignature(candidate, replacement)) {
+          return replacement
+        }
+      }
+    }
+
     return candidate
   }
 
-  let designSystem = options.designSystem
-  let hasSameSignature = designSystem.storage[COMPARE_CANDIDATES_KEY].get(options.signatureOptions)
+  if (candidate.kind !== 'functional' || candidate.value?.kind !== 'arbitrary') {
+    return candidate
+  }
 
   let valueAst = ValueParser.parse(candidate.value.value)
 
