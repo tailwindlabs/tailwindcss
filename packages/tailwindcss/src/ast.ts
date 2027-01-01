@@ -501,6 +501,7 @@ export function optimizeAst(
           if (idx === -1) break
 
           removeFrom.nodes.splice(idx, 1)
+          if (removeFrom.nodes.length > 0) break
         } while (true)
 
         continue next

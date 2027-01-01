@@ -3047,6 +3047,39 @@ describe('Parsing theme values from CSS', () => {
     `)
   })
 
+  test('when no theme values are emitted, rules next to `@theme` in the same layer are kept', async () => {
+    expect(
+      await run(
+        ['underline'],
+        css`
+          @layer theme {
+            @theme {
+              --color-tomato: #e10c04;
+            }
+
+            .notice {
+              color: red;
+            }
+          }
+
+          @tailwind utilities;
+        `,
+      ),
+    ).toMatchInlineSnapshot(`
+      "
+      @layer theme {
+        .notice {
+          color: red;
+        }
+      }
+
+      .underline {
+        text-decoration-line: underline;
+      }
+      "
+    `)
+  })
+
   test('wrapping `@theme` with `@media theme(inline)` behaves like `@theme inline` to support `@import` statements', async () => {
     expect(
       await run(
