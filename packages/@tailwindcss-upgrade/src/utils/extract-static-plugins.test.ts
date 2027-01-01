@@ -287,6 +287,119 @@ describe('findStaticPlugins', () => {
     ).toEqual(null)
   })
 
+  test('parses configs that are stored in a variable before being exported', () => {
+    expect(
+      findStaticPlugins(js`
+        import type { Config } from 'tailwindcss'
+
+        const config: Config = {
+          plugins: [require('tailwindcss-animate')],
+        }
+
+        export default config
+      `),
+    ).toEqual([['tailwindcss-animate', null]])
+
+    expect(
+      findStaticPlugins(js`
+        import plugin1 from './plugin1'
+
+        const config = {
+          plugins: [plugin1({ foo: 'bar' })],
+        } satisfies Config
+
+        export default config
+      `),
+    ).toEqual([['./plugin1', { foo: 'bar' }]])
+
+    expect(
+      findStaticPlugins(js`
+        const config = {
+          plugins: ['plugin1'],
+        } as Config
+
+        export default config
+      `),
+    ).toEqual([['plugin1', null]])
+
+    expect(
+      findStaticPlugins(js`
+        /** @type {import('tailwindcss').Config} */
+        const config = {
+          plugins: [require('./plugin1')],
+        }
+
+        module.exports = config
+      `),
+    ).toEqual([['./plugin1', null]])
+  })
+
+  test('ignores variables that are not exported', () => {
+    expect(
+      findStaticPlugins(js`
+        const other = {
+          plugins: ['other'],
+        }
+
+        function create() {
+          const config = { plugins: ['nested'] }
+          return config
+        }
+
+        const config = {
+          plugins: ['plugin1'],
+        }
+
+        export default config
+      `),
+    ).toEqual([['plugin1', null]])
+  })
+
+  test('ignores comments between plugins', () => {
+    expect(
+      findStaticPlugins(js`
+        const config = {
+          plugins: [
+            // require('./plugin1'),
+          ],
+        }
+
+        export default config
+      `),
+    ).toEqual([])
+
+    expect(
+      findStaticPlugins(js`
+        export default {
+          plugins: [
+            /* Plugin 1 */
+            require('./plugin1'), // Trailing comment
+          ],
+        }
+      `),
+    ).toEqual([['./plugin1', null]])
+  })
+
+  test('bails out on `require` calls that are called with dynamic arguments', () => {
+    expect(
+      findStaticPlugins(js`
+        export default {
+          plugins: [require('tailwindcss/plugin')(({ addBase }) => addBase({}))],
+        }
+      `),
+    ).toEqual(null)
+
+    expect(
+      findStaticPlugins(js`
+        import plugin from 'tailwindcss/plugin'
+
+        export default {
+          plugins: [plugin(({ addBase }) => addBase(require('./base')))],
+        }
+      `),
+    ).toEqual(null)
+  })
+
   test('returns no plugins if none are exported', () => {
     expect(
       findStaticPlugins(js`
