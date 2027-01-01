@@ -1,4 +1,5 @@
 import { Scanner } from '@tailwindcss/oxide'
+import { globby } from 'globby'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,10 +32,12 @@ import { highlight, info, relative } from '../../utils/renderer'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
+type Source = { base: string; pattern: string; negated: boolean }
+
 export type JSConfigMigration =
   // Could not convert the config file, need to inject it as-is in a @config directive
   null | {
-    sources: { base: string; pattern: string }[]
+    sources: Source[]
     plugins: { base: string; path: string; options: null | StaticPluginOptions }[]
     css: string
   }
@@ -57,7 +60,7 @@ export async function migrateJsConfig(
     return null
   }
 
-  let sources: { base: string; pattern: string }[] = []
+  let sources: Source[] = []
   let plugins: { base: string; path: string; options: null | StaticPluginOptions }[] = []
   let cssConfigs: string[] = []
 
@@ -342,10 +345,11 @@ async function migrateContent(
   unresolvedConfig: Config,
   configPath: string,
   base: string,
-): Promise<{ base: string; pattern: string }[]> {
+): Promise<Source[]> {
   let autoContentFiles = autodetectedSourceFiles(base)
 
-  let sources = []
+  let sources: Source[] = []
+  let negatedSources: Source[] = []
   let contentIsRelative = (() => {
     if (!unresolvedConfig.content) return false
     if (Array.isArray(unresolvedConfig.content)) return false
@@ -368,11 +372,12 @@ async function migrateContent(
       throw new Error('Unsupported content value: ' + pattern)
     }
 
-    let sourceFiles = patternSourceFiles({
-      base,
-      pattern: pattern[0] === '!' ? pattern.slice(1) : pattern,
-      negated: pattern[0] === '!',
-    })
+    if (pattern[0] === '!') {
+      negatedSources.push({ base, pattern: pattern.slice(1), negated: true })
+      continue
+    }
+
+    let sourceFiles = patternSourceFiles({ base, pattern, negated: false })
 
     let autoContentContainsAllSourceFiles = true
     for (let sourceFile of sourceFiles) {
@@ -383,9 +388,33 @@ async function migrateContent(
     }
 
     if (!autoContentContainsAllSourceFiles) {
-      sources.push({ base, pattern })
+      sources.push({ base, pattern, negated: false })
     }
   }
+
+  // In v3, a negated pattern excludes files regardless of its position. In v4, a
+  // later `@source` can include them again, so the negated sources must be last.
+  for (let source of negatedSources) {
+    let files = autodetectedSourceFiles(base, sources)
+    let matches = await globby(source.pattern, { cwd: source.base, absolute: true, dot: true })
+    let excluded = new Set(matches.map((file) => path.resolve(file)))
+    if (!files.some((file) => excluded.has(file))) continue // Already ignored
+
+    // `@source not` can match more or fewer files than the glob did in v3. E.g.
+    // `*test*` also ignores everything in a `latest` folder.
+    let remaining = autodetectedSourceFiles(base, [...sources, source])
+    let expected = files.filter((file) => !excluded.has(file))
+    if (remaining.length !== expected.length || remaining.some((file) => excluded.has(file))) {
+      info(
+        `The ${highlight(`!${source.pattern}`)} glob in your \`content\` configuration could not be automatically migrated to \`@source not\`.`,
+        { prefix: '↳ ' },
+      )
+      continue
+    }
+
+    sources.push(source)
+  }
+
   return sources
 }
 
@@ -493,7 +522,7 @@ function keyframesToCss(keyframes: Record<string, unknown>): string {
   return toCss(ast).trim() + '\n'
 }
 
-function autodetectedSourceFiles(base: string) {
+function autodetectedSourceFiles(base: string, sources: Source[] = []) {
   let scanner = new Scanner({
     sources: [
       {
@@ -501,13 +530,14 @@ function autodetectedSourceFiles(base: string) {
         pattern: '**/*',
         negated: false,
       },
+      ...sources,
     ],
   })
   scanner.scan()
   return scanner.files
 }
 
-function patternSourceFiles(source: { base: string; pattern: string; negated: boolean }): string[] {
+function patternSourceFiles(source: Source): string[] {
   let scanner = new Scanner({ sources: [source] })
   scanner.scan()
   return scanner.files

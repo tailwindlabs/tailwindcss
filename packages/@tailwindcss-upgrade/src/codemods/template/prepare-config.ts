@@ -19,7 +19,7 @@ export async function prepareConfig(
   options: { base: string },
 ): Promise<{
   designSystem: DesignSystem
-  sources: { base: string; pattern: string }[]
+  sources: { base: string; pattern: string; negated: boolean }[]
   userConfig: Config
   configFilePath: string
 
