@@ -32,6 +32,27 @@ const BORDER_COLOR_COMPATIBILITY_CSS = css`
   }
 `
 
+const FORM_CONTROL_BACKGROUND_COMPATIBILITY_CSS = css`
+  /*
+    The default background color of form controls has changed to
+    \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+    styles to make sure everything still looks the same as it did with
+    Tailwind CSS v3.
+
+    If we ever want to remove these styles, we need to add an explicit
+    background color utility to any element that depends on these defaults.
+  */
+  @layer base {
+    input:where(:not([type='button'], [type='reset'], [type='submit'])),
+    select,
+    optgroup,
+    textarea,
+    ::file-selector-button {
+      background-color: revert;
+    }
+  }
+`
+
 export function migratePreflight({
   designSystem,
   userConfig,
@@ -72,6 +93,8 @@ export function migratePreflight({
       compatibilityCssString += BORDER_COLOR_COMPATIBILITY_CSS
       compatibilityCssString += '\n\n'
     }
+    compatibilityCssString += FORM_CONTROL_BACKGROUND_COMPATIBILITY_CSS
+    compatibilityCssString += '\n'
 
     compatibilityCssString = `\n@tw-bucket compatibility {\n${compatibilityCssString}\n}\n`
     let compatibilityCss = postcss.parse(compatibilityCssString)

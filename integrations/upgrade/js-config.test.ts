@@ -310,6 +310,25 @@ test(
         }
       }
 
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
+        }
+      }
+
       --- src/test.js ---
       export default {
         'shouldNotMigrate': !border.test + '',
@@ -403,6 +422,25 @@ test(
         ::backdrop,
         ::file-selector-button {
           border-color: var(--color-gray-200, currentcolor);
+        }
+      }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
         }
       }
 
@@ -542,6 +580,25 @@ test(
           border-color: var(--color-gray-200, currentcolor);
         }
       }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
+        }
+      }
       "
     `)
 
@@ -624,6 +681,25 @@ test(
           border-color: var(--color-gray-200, currentcolor);
         }
       }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
+        }
+      }
       "
     `)
 
@@ -696,6 +772,25 @@ test(
         ::backdrop,
         ::file-selector-button {
           border-color: var(--color-gray-200, currentcolor);
+        }
+      }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
         }
       }
       "
@@ -776,6 +871,25 @@ test(
           border-color: var(--color-gray-200, currentcolor);
         }
       }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
+        }
+      }
       "
     `)
 
@@ -848,6 +962,25 @@ test(
         ::backdrop,
         ::file-selector-button {
           border-color: var(--color-gray-200, currentcolor);
+        }
+      }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
         }
       }
       "
@@ -963,6 +1096,25 @@ test(
         }
       }
 
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
+        }
+      }
+
       --- project-b/src/input.css ---
       @import 'tailwindcss';
 
@@ -985,6 +1137,25 @@ test(
         ::backdrop,
         ::file-selector-button {
           border-color: var(--color-gray-200, currentcolor);
+        }
+      }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
         }
       }
       "
@@ -1062,6 +1233,25 @@ test(
         ::backdrop,
         ::file-selector-button {
           border-color: var(--color-gray-200, currentcolor);
+        }
+      }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
         }
       }
       "
@@ -1147,6 +1337,25 @@ test(
           border-color: var(--color-gray-200, currentcolor);
         }
       }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
+        }
+      }
       "
     `)
   },
@@ -1219,6 +1428,25 @@ test(
         ::backdrop,
         ::file-selector-button {
           border-color: var(--color-gray-200, currentcolor);
+        }
+      }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
         }
       }
       "
@@ -1310,6 +1538,25 @@ test(
           border-color: var(--color-gray-200, currentcolor);
         }
       }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
+        }
+      }
       "
     `)
   },
@@ -1368,6 +1615,25 @@ describe('border compatibility', () => {
           ::backdrop,
           ::file-selector-button {
             border-color: var(--color-gray-200, currentcolor);
+          }
+        }
+
+        /*
+          The default background color of form controls has changed to
+          \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+          styles to make sure everything still looks the same as it did with
+          Tailwind CSS v3.
+
+          If we ever want to remove these styles, we need to add an explicit
+          background color utility to any element that depends on these defaults.
+        */
+        @layer base {
+          input:where(:not([type='button'], [type='reset'], [type='submit'])),
+          select,
+          optgroup,
+          textarea,
+          ::file-selector-button {
+            background-color: revert;
           }
         }
         "
@@ -1430,6 +1696,25 @@ describe('border compatibility', () => {
           ::backdrop,
           ::file-selector-button {
             border-color: oklch(62.3% 0.214 259.815);
+          }
+        }
+
+        /*
+          The default background color of form controls has changed to
+          \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+          styles to make sure everything still looks the same as it did with
+          Tailwind CSS v3.
+
+          If we ever want to remove these styles, we need to add an explicit
+          background color utility to any element that depends on these defaults.
+        */
+        @layer base {
+          input:where(:not([type='button'], [type='reset'], [type='submit'])),
+          select,
+          optgroup,
+          textarea,
+          ::file-selector-button {
+            background-color: revert;
           }
         }
         "
@@ -1536,6 +1821,25 @@ describe('border compatibility', () => {
             border-color: var(--color-gray-200, currentcolor);
           }
         }
+
+        /*
+          The default background color of form controls has changed to
+          \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+          styles to make sure everything still looks the same as it did with
+          Tailwind CSS v3.
+
+          If we ever want to remove these styles, we need to add an explicit
+          background color utility to any element that depends on these defaults.
+        */
+        @layer base {
+          input:where(:not([type='button'], [type='reset'], [type='submit'])),
+          select,
+          optgroup,
+          textarea,
+          ::file-selector-button {
+            background-color: revert;
+          }
+        }
         "
       `)
     },
@@ -1603,6 +1907,25 @@ describe('border compatibility', () => {
           ::backdrop,
           ::file-selector-button {
             border-color: var(--color-gray-200, currentcolor);
+          }
+        }
+
+        /*
+          The default background color of form controls has changed to
+          \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+          styles to make sure everything still looks the same as it did with
+          Tailwind CSS v3.
+
+          If we ever want to remove these styles, we need to add an explicit
+          background color utility to any element that depends on these defaults.
+        */
+        @layer base {
+          input:where(:not([type='button'], [type='reset'], [type='submit'])),
+          select,
+          optgroup,
+          textarea,
+          ::file-selector-button {
+            background-color: revert;
           }
         }
 
@@ -1724,6 +2047,25 @@ describe('border compatibility', () => {
           }
         }
 
+        /*
+          The default background color of form controls has changed to
+          \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+          styles to make sure everything still looks the same as it did with
+          Tailwind CSS v3.
+
+          If we ever want to remove these styles, we need to add an explicit
+          background color utility to any element that depends on these defaults.
+        */
+        @layer base {
+          input:where(:not([type='button'], [type='reset'], [type='submit'])),
+          select,
+          optgroup,
+          textarea,
+          ::file-selector-button {
+            background-color: revert;
+          }
+        }
+
         .container {
           width: --spacing(2);
           width: --spacing(4.5);
@@ -1838,6 +2180,25 @@ describe('border compatibility', () => {
           }
         }
 
+        /*
+          The default background color of form controls has changed to
+          \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+          styles to make sure everything still looks the same as it did with
+          Tailwind CSS v3.
+
+          If we ever want to remove these styles, we need to add an explicit
+          background color utility to any element that depends on these defaults.
+        */
+        @layer base {
+          input:where(:not([type='button'], [type='reset'], [type='submit'])),
+          select,
+          optgroup,
+          textarea,
+          ::file-selector-button {
+            background-color: revert;
+          }
+        }
+
         .container {
           width: var(--spacing-2);
           width: var(--spacing-4_5);
@@ -1940,6 +2301,25 @@ describe('border compatibility', () => {
             border-color: var(--color-gray-200, currentcolor);
           }
         }
+
+        /*
+          The default background color of form controls has changed to
+          \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+          styles to make sure everything still looks the same as it did with
+          Tailwind CSS v3.
+
+          If we ever want to remove these styles, we need to add an explicit
+          background color utility to any element that depends on these defaults.
+        */
+        @layer base {
+          input:where(:not([type='button'], [type='reset'], [type='submit'])),
+          select,
+          optgroup,
+          textarea,
+          ::file-selector-button {
+            background-color: revert;
+          }
+        }
         "
       `)
     },
@@ -2025,6 +2405,25 @@ test(
           border-color: var(--color-gray-200, currentcolor);
         }
       }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
+        }
+      }
       "
     `)
 
@@ -2088,6 +2487,25 @@ test(
         ::backdrop,
         ::file-selector-button {
           border-color: var(--color-gray-200, currentcolor);
+        }
+      }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
         }
       }
       "
@@ -2165,6 +2583,25 @@ test(
         ::backdrop,
         ::file-selector-button {
           border-color: var(--color-gray-200, currentcolor);
+        }
+      }
+
+      /*
+        The default background color of form controls has changed to
+        \`transparent\` in Tailwind CSS v4, so we've added these compatibility
+        styles to make sure everything still looks the same as it did with
+        Tailwind CSS v3.
+
+        If we ever want to remove these styles, we need to add an explicit
+        background color utility to any element that depends on these defaults.
+      */
+      @layer base {
+        input:where(:not([type='button'], [type='reset'], [type='submit'])),
+        select,
+        optgroup,
+        textarea,
+        ::file-selector-button {
+          background-color: revert;
         }
       }
       "
