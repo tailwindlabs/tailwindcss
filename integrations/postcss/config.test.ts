@@ -176,6 +176,88 @@ test(
 )
 
 test(
+  'Config files (CJS, watch mode, after a failed build)',
+  {
+    fs: {
+      'package.json': json`
+        {
+          "dependencies": {
+            "postcss": "^8",
+            "postcss-cli": "^10",
+            "tailwindcss": "workspace:^",
+            "@tailwindcss/postcss": "workspace:^"
+          }
+        }
+      `,
+      'postcss.config.js': js`
+        /** @type {import('postcss-load-config').Config} */
+        module.exports = {
+          plugins: {
+            '@tailwindcss/postcss': {},
+          },
+        }
+      `,
+      'index.html': html`
+        <div class="text-primary"></div>
+      `,
+      'tailwind.config.js': js`
+        let colors = require('./colors.js')
+        module.exports = {
+          theme: {
+            extend: {
+              colors: {
+                ...colors,
+              },
+            },
+          },
+        }
+      `,
+      'colors.js': js`module.exports = { primary: 'blue' }`,
+      'src/index.css': css`
+        @import 'tailwindcss';
+        @config '../tailwind.config.js';
+      `,
+    },
+  },
+  async ({ fs, spawn }) => {
+    let process = await spawn('pnpm postcss src/index.css --output dist/out.css --watch --verbose')
+    await process.onStderr((m) => m.includes('Waiting for file changes'))
+
+    await fs.expectFileToContain('dist/out.css', [
+      //
+      candidate`text-primary`,
+      'color: blue',
+    ])
+
+    // Use a color that isn't in the config yet
+    await fs.write(
+      'src/index.css',
+      css`
+        @import 'tailwindcss';
+        @config '../tailwind.config.js';
+        .btn {
+          @apply text-accent;
+        }
+      `,
+    )
+    await process.onStderr((m) => m.includes('Cannot apply unknown utility class `text-accent`'))
+
+    // See the test above
+    await new Promise((resolve) => setTimeout(resolve, 500))
+
+    // Adding the color must fix the build
+    await fs.write('colors.js', js`module.exports = { primary: 'blue', accent: 'red' }`)
+
+    await fs.expectFileToContain('dist/out.css', [
+      //
+      candidate`text-primary`,
+      candidate`btn`,
+      'color: red',
+    ])
+  },
+)
+
+test(
   'Config files (ESM, watch mode)',
   {
     fs: {
