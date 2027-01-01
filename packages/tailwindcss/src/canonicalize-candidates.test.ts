@@ -364,6 +364,21 @@ describe.each([['default'], ['with-variant'], ['important'], ['prefix']])('%s', 
       ],
       // Complex arbitrary property to bare value
       ['[grid-template-columns:repeat(2,minmax(0,1fr))]', 'grid-cols-2'],
+
+      // Constant fold `calc(…)`, such that we end up with the same utility as
+      // the arbitrary value would
+      ['[flex-grow:calc(1*2)]', 'grow-2'],
+      ['grow-[calc(1*2)]', 'grow-2'],
+      ['[opacity:calc(1/2)]', 'opacity-[0.5]'],
+      ['opacity-[calc(1/2)]', 'opacity-[0.5]'],
+      ['[margin-top:calc(1px*2)]', 'mt-0.5'],
+      ['mt-[calc(1px*2)]', 'mt-0.5'],
+      ['[width:calc(100%/2)]', 'w-[50%]'],
+      ['w-[calc(100%/2)]', 'w-[50%]'],
+      // Without a matching utility
+      ['[line-height:calc(1.5*1)]', '[line-height:1.5]'],
+      // Keep expressions that we can't constant fold
+      ['[width:calc(100%-1rem)]', 'w-[calc(100%-1rem)]'],
     ])(testName, { timeout }, async (candidate, expected) => {
       let input = css`
         @import 'tailwindcss';
