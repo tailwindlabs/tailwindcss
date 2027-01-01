@@ -712,6 +712,16 @@ async function parseCss(
   }
 }
 
+// A stylesheet without `@tailwind utilities` produces the same AST for every
+// build. Drop the callback after the first successful build so each CSS module
+// doesn't keep its entire design system and imported stylesheets alive.
+function buildOnce(result: AstNode[] | (() => AstNode[])) {
+  return () => {
+    if (typeof result === 'function') result = result()
+    return result
+  }
+}
+
 export async function compileAst(
   input: AstNode[],
   opts: CompileOptions = {},
@@ -726,6 +736,20 @@ export async function compileAst(
 
   if (process.env.NODE_ENV !== 'test') {
     ast.unshift(comment(`! tailwindcss v${version} | MIT License | https://tailwindcss.com `))
+  }
+
+  // Avoid retaining loader callbacks, which may keep build tool state alive.
+  let { from, polyfills } = opts
+
+  if (!utilitiesNode) {
+    return {
+      sources,
+      root,
+      features,
+      build: buildOnce(
+        features === Features.None ? input : () => optimizeAst(ast, designSystem, polyfills),
+      ),
+    }
   }
 
   // Track all invalid candidates
@@ -748,20 +772,15 @@ export async function compileAst(
     }
   }
 
-  // Avoid retaining loader callbacks, which may keep build tool state alive.
-  let { from, polyfills } = opts
-
   // Only compile, optimize and print the new utilities on each build.
-  let incremental = utilitiesNode
-    ? createIncrementalBuild(
-        ast,
-        utilitiesNode,
-        designSystem,
-        polyfills,
-        onInvalidCandidate,
-        !!from,
-      )
-    : null
+  let incremental = createIncrementalBuild(
+    ast,
+    utilitiesNode,
+    designSystem,
+    polyfills,
+    onInvalidCandidate,
+    !!from,
+  )
 
   // Candidates that the incremental build hasn't seen yet
   let unseenCandidates: string[] = Array.from(allValidCandidates)
@@ -771,15 +790,6 @@ export async function compileAst(
     root,
     features,
     build(newRawCandidates: readonly string[]) {
-      if (features === Features.None) {
-        return input
-      }
-
-      if (!utilitiesNode) {
-        compiled ??= optimizeAst(ast, designSystem, polyfills)
-        return compiled
-      }
-
       let didChange = defaultDidChange
       let didAddExternalVariable = false
       defaultDidChange = false
@@ -872,7 +882,7 @@ export async function compile(
   let api = await compileAst(ast, opts)
   let compiledAst = ast
   let compiledCss = css
-  let trackedAst = ast
+  let needsTracking = false
   let from = opts.from
 
   return {
@@ -886,6 +896,7 @@ export async function compile(
 
       compiledCss = toCss(newAst)
       compiledAst = newAst
+      needsTracking = true
 
       return compiledCss
     },
@@ -894,9 +905,9 @@ export async function compile(
       // Only source maps need the positions in the output, so we track them
       // here instead of in `build()`. This way `build()` can reuse the printed
       // CSS of the cached utilities. The printed CSS is the same.
-      if (from && trackedAst !== compiledAst) {
+      if (from && needsTracking) {
         toCss(compiledAst, true)
-        trackedAst = compiledAst
+        needsTracking = false
       }
 
       return createSourceMap({
