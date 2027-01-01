@@ -5241,6 +5241,121 @@ describe('@custom-variant', () => {
     `)
   })
 
+  test('@custom-variant that reuses existing @variants can be used with compound variants', async () => {
+    expect(
+      await run(
+        [
+          'group-hocus:flex',
+          'peer-hocus:flex',
+          'group-tablet:flex',
+          'not-tablet:flex',
+          'group-user:flex',
+          'group-entering:flex',
+        ],
+        css`
+          @theme {
+            --breakpoint-md: 48rem;
+          }
+
+          @custom-variant hocus {
+            @variant hover {
+              @slot;
+            }
+            @variant focus {
+              @slot;
+            }
+          }
+
+          @custom-variant tablet {
+            @variant md {
+              @slot;
+            }
+          }
+
+          @custom-variant user {
+            @variant focus, later {
+              @slot;
+            }
+          }
+
+          @custom-variant later (&:active);
+
+          @custom-variant entering {
+            @variant starting {
+              &:focus {
+                @slot;
+              }
+            }
+          }
+
+          @tailwind utilities;
+        `,
+      ),
+    ).toMatchInlineSnapshot(`
+      "
+      @media not all and (min-width: 48rem) {
+        .not-tablet\\:flex {
+          display: flex;
+        }
+      }
+
+      @media (hover: hover) {
+        :is(:where(.group):hover .group-hocus\\:flex) {
+          display: flex;
+        }
+      }
+
+      :is(:where(.group):focus .group-hocus\\:flex), :is(:where(.group):focus .group-user\\:flex), :is(:where(.group):active .group-user\\:flex) {
+        display: flex;
+      }
+
+      @starting-style {
+        :is(:where(.group):focus .group-entering\\:flex) {
+          display: flex;
+        }
+      }
+
+      @media (hover: hover) {
+        :is(:where(.peer):hover ~ .peer-hocus\\:flex) {
+          display: flex;
+        }
+      }
+
+      :is(:where(.peer):focus ~ .peer-hocus\\:flex) {
+        display: flex;
+      }
+      "
+    `)
+  })
+
+  test('a plugin variant that reuses a @custom-variant through @variant can be used with compound variants', async () => {
+    expect(
+      await run(
+        ['alias:flex', 'group-alias:flex'],
+        css`
+          @plugin "my-plugin";
+          @custom-variant css-defined (&:focus);
+          @tailwind utilities;
+        `,
+        {
+          loadModule: async () => ({
+            path: '',
+            base: '/root',
+            module: plugin(({ addVariant }) => {
+              addVariant('alias', { '@variant css-defined': '@slot' })
+            }),
+          }),
+        },
+      ),
+    ).toMatchInlineSnapshot(`
+      "
+      :is(:where(.group):focus .group-alias\\:flex), .alias\\:flex:focus {
+        display: flex;
+      }
+      "
+    `)
+  })
+
   test('@custom-variant can reuse @custom-variant that is defined later', async () => {
     expect(
       await run(
