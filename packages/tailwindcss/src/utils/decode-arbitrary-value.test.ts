@@ -37,6 +37,16 @@ describe('decoding arbitrary values', () => {
     )
   })
 
+  it('should not replace underscores in the variable name of --theme(…)', () => {
+    expect(decodeArbitraryValue('--theme(--spacing-1_5,_1rem)')).toBe(
+      '--theme(--spacing-1_5, 1rem)',
+    )
+    expect(decodeArbitraryValue('1px_--theme(--color-a_b_inline)')).toBe(
+      '1px --theme(--color-a_b inline)',
+    )
+    expect(decodeArbitraryValue('--theme(--color-a_b_/_50%)')).toBe('--theme(--color-a_b / 50%)')
+  })
+
   it('should leave var(…) as is', () => {
     expect(decodeArbitraryValue('var(--foo)')).toBe('var(--foo)')
     expect(decodeArbitraryValue('var(--headings-h1-size)')).toBe('var(--headings-h1-size)')
