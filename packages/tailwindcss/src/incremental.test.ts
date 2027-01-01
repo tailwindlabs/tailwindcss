@@ -375,3 +375,29 @@ test.each([undefined, 'input.css'])(
     expect(output).toContain('--color-pink-500:')
   },
 )
+
+test('rebuilds do not change the reused rules around the utilities', async () => {
+  let builds = await compilers(css`
+    @theme {
+      --breakpoint-sm: 40rem;
+    }
+    @media (width >= 40rem) {
+      .before {
+        color: red;
+      }
+    }
+    @tailwind utilities;
+  `)
+
+  // The utilities merge into the `@media` rule before them. `sm:block` sorts
+  // before the other utilities, so the output has the wrong order when an
+  // earlier build added utilities to the reused `@media` rule.
+  let used: string[] = []
+  let output = ''
+  for (let candidate of ['sm:flex', 'sm:underline', 'sm:block']) {
+    used.push(candidate)
+    output = expectSameBuild(builds, used)
+  }
+
+  expect(output.match(/@media/g)).toHaveLength(1)
+})
