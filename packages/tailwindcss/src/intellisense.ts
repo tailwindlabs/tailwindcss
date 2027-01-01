@@ -47,7 +47,8 @@ export function getClassList(design: DesignSystem): ClassEntry[] {
       for (let value of group.values) {
         let fraction = value !== null && IS_FRACTION.test(value)
 
-        let name = value === null ? utility : `${utility}-${value}`
+        let hasDash = utility !== '@'
+        let name = value === null ? utility : `${utility}${hasDash ? '-' : ''}${value}`
 
         let item = items.get(name)
         item.utility = utility

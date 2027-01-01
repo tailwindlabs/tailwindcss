@@ -2591,3 +2591,30 @@ describe('normalize candidates', () => {
     expect(designSystem.printCandidate(parsed)).toEqual(result)
   })
 })
+
+it.each([
+  ['@foo', '@foo'],
+  ['@-foo', '@-foo'],
+  ['@px-4', '@px-4'],
+  ['@[16px]', '@[16px]'],
+  ['@[length:16px]', '@[length:16px]'],
+  ['@(--foo)', '@(--foo)'],
+  ['@(length:--foo)', '@(length:--foo)'],
+])('should parse and print `@` utilities without inserting a `-`: %s', (candidate, expected) => {
+  let designSystem = buildDesignSystem(new Theme())
+  designSystem.utilities.functional('@', () => [])
+
+  let parsed = Array.from(designSystem.parseCandidate(candidate))
+  expect(parsed.length).toBeGreaterThan(0)
+  expect(designSystem.printCandidate(parsed[0])).toEqual(expected)
+})
+
+it.each(['@-[16px]', '@-(--foo)'])(
+  'should not parse `@` arbitrary utilities with a leading `-`: %s',
+  (candidate) => {
+    let designSystem = buildDesignSystem(new Theme())
+    designSystem.utilities.functional('@', () => [])
+
+    expect(Array.from(designSystem.parseCandidate(candidate))).toEqual([])
+  },
+)

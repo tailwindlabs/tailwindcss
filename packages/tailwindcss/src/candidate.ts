@@ -503,16 +503,25 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
   //          ^^^^^^^^^ -> Arbitrary value
   // ```
   if (baseWithoutModifier[baseWithoutModifier.length - 1] === ']') {
-    let idx = baseWithoutModifier.indexOf('-[')
-    if (idx === -1) return
+    let root: string
+    let valueStart: number
+    if (baseWithoutModifier[0] === '@' && baseWithoutModifier[1] === '[') {
+      root = '@'
+      valueStart = 1
+    } else {
+      let idx = baseWithoutModifier.indexOf('-[')
+      if (idx === -1) return
 
-    let root = baseWithoutModifier.slice(0, idx)
+      root = baseWithoutModifier.slice(0, idx)
+      if (root === '@') return
+      valueStart = idx + 1
+    }
 
     // The root of the utility should exist as-is in the utilities map. If not,
     // it's an invalid utility and we can skip continue parsing.
     if (!designSystem.utilities.has(root, 'functional')) return
 
-    let value = baseWithoutModifier.slice(idx + 1)
+    let value = baseWithoutModifier.slice(valueStart)
 
     roots = [[root, value]]
   }
@@ -529,16 +538,25 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
   //    ^^^^^^^^^^ -> Arbitrary value
   // ```
   else if (baseWithoutModifier[baseWithoutModifier.length - 1] === ')') {
-    let idx = baseWithoutModifier.indexOf('-(')
-    if (idx === -1) return
+    let root: string
+    let valueStart: number
+    if (baseWithoutModifier[0] === '@' && baseWithoutModifier[1] === '(') {
+      root = '@'
+      valueStart = 2
+    } else {
+      let idx = baseWithoutModifier.indexOf('-(')
+      if (idx === -1) return
 
-    let root = baseWithoutModifier.slice(0, idx)
+      root = baseWithoutModifier.slice(0, idx)
+      if (root === '@') return
+      valueStart = idx + 2
+    }
 
     // The root of the utility should exist as-is in the utilities map. If not,
     // it's an invalid utility and we can skip continue parsing.
     if (!designSystem.utilities.has(root, 'functional')) return
 
-    let value = baseWithoutModifier.slice(idx + 2, -1)
+    let value = baseWithoutModifier.slice(valueStart, -1)
 
     let parts = segment(value, ':')
 
@@ -1018,6 +1036,10 @@ export function printCandidate(designSystem: DesignSystem, candidate: Candidate)
   if (candidate.kind === 'functional') {
     base += candidate.root
 
+    // `@` is a special case for functional utilities. We want to print `@px-4`
+    // instead of `@-px-4`
+    let hasDash = candidate.root !== '@'
+
     if (candidate.value) {
       if (candidate.value.kind === 'arbitrary') {
         if (candidate.value !== null) {
@@ -1026,13 +1048,13 @@ export function printCandidate(designSystem: DesignSystem, candidate: Candidate)
           let [open, close] = isVarValue ? ['(', ')'] : ['[', ']']
 
           if (candidate.value.dataType) {
-            base += `-${open}${candidate.value.dataType}:${printArbitraryValue(value)}${close}`
+            base += `${hasDash ? '-' : ''}${open}${candidate.value.dataType}:${printArbitraryValue(value)}${close}`
           } else {
-            base += `-${open}${printArbitraryValue(value)}${close}`
+            base += `${hasDash ? '-' : ''}${open}${printArbitraryValue(value)}${close}`
           }
         }
       } else if (candidate.value.kind === 'named') {
-        base += `-${candidate.value.value}`
+        base += `${hasDash ? '-' : ''}${candidate.value.value}`
       }
     }
   }
