@@ -328,11 +328,11 @@ test.each([undefined, 'input.css'])(
         .before {
           color: red;
         }
-        .w-\\[2px\\] {
+        .w-\[2px\] {
           color: blue;
         }
         @tailwind utilities;
-        .w-\\[9px\\] {
+        .w-\[9px\] {
           color: green;
         }
       `,
