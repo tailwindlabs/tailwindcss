@@ -1637,8 +1637,13 @@ function arbitraryUtilities(candidate: Candidate, options: InternalCanonicalizeO
       continue
     }
 
-    // Ensure that if CSS variables were used, that they are still used
-    if (!allVariablesAreUsed(designSystem, candidate, replacementCandidate)) {
+    // Keep all variables in one view: runtime aliases or their theme namespace.
+    if (
+      !allVariablesAreUsed(designSystem, candidate, replacementCandidate) &&
+      !temporarilyDisableThemeInline(designSystem, () =>
+        allVariablesAreUsed(designSystem, candidate, replacementCandidate, true),
+      )
+    ) {
       continue
     }
 
@@ -1819,6 +1824,7 @@ function allVariablesAreUsed(
   designSystem: DesignSystem,
   candidate: Candidate,
   replacement: Candidate,
+  checkingNamespace = false,
 ) {
   let value: string | null = null
 
@@ -1849,6 +1855,21 @@ function allVariablesAreUsed(
   walk(ValueParser.parse(value), (node) => {
     if (node.kind === 'function' && node.value === 'var') {
       let variable = node.nodes[0].value
+
+      // A namespace match can recover an inline constant, but an inline alias
+      // would replace an explicitly referenced variable with a different one.
+      if (checkingNamespace) {
+        let prefix = designSystem.theme.prefix
+        let key =
+          prefix && variable.startsWith(`--${prefix}-`)
+            ? `--${variable.slice(prefix.length + 3)}`
+            : variable
+        if (designSystem.resolveThemeValue(key)?.toLowerCase().includes('var(')) {
+          isSafeMigration = false
+          return WalkAction.Stop
+        }
+      }
+
       let r = new RegExp(`var\\(${variable}[,)]\\s*`, 'g')
       if (
         // We need to check if the variable is used in the replacement
@@ -2936,12 +2957,6 @@ function compileUtilitySignatureAst(
   let ast: AstNode[] = [styleRule('.x', [atRule('@apply', utility)])]
 
   temporarilyDisableThemeInline(designSystem, () => {
-    // There's separate utility caches for respect important vs not
-    // so we want to compile them both with `@theme inline` disabled
-    for (let candidate of designSystem.parseCandidate(utility)) {
-      designSystem.compileAstNodes(candidate, CompileAstFlags.RespectImportant)
-    }
-
     substituteAtApply(ast, designSystem)
   })
 
@@ -3713,6 +3728,14 @@ function temporarilyDisableThemeInline<T>(designSystem: DesignSystem, cb: () => 
   // Track all values with the inline option set, so we can restore them later.
   let restorableInlineOptions = new Set<{ options: ThemeOptions }>()
 
+  let originalCompileAstNodes = designSystem.compileAstNodes
+  designSystem.compileAstNodes = (candidate, flags = CompileAstFlags.RespectImportant) =>
+    originalCompileAstNodes.call(
+      designSystem,
+      candidate,
+      flags | CompileAstFlags.ThemeInlineDisabled,
+    )
+
   // @ts-expect-error We are monkey-patching a method that's considered private
   // in TypeScript
   designSystem.theme.values.get = (key: string) => {
@@ -3734,6 +3757,8 @@ function temporarilyDisableThemeInline<T>(designSystem: DesignSystem, cb: () => 
     // Run the callback with the `@theme inline` feature disabled
     return cb()
   } finally {
+    designSystem.compileAstNodes = originalCompileAstNodes
+
     // Restore the `@theme inline` to the original value
     // @ts-expect-error We are monkey-patching a method that's private
     designSystem.theme.values.get = originalGet
