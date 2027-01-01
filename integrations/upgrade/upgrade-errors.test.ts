@@ -117,8 +117,10 @@ test(
     // (e.g. `@tailwindcss/node>tailwindcss`) then makes `npx` fail.
     await exec('rm ./pnpm-workspace.yaml')
 
+    // Don't use `npx` here: as of npm 11.21, it can't run the `.cmd` files that
+    // pnpm writes to `node_modules/.bin` on Windows.
     try {
-      await exec('npx bun install', {}, { ignoreStdErr: true })
+      await exec('pnpm exec bun install', {}, { ignoreStdErr: true })
     } catch (e) {
       // When preparing for a release, the version in `package.json` will point
       // to a non-existent version because it's not published yet.

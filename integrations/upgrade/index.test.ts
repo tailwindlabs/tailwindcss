@@ -3372,12 +3372,8 @@ test(
     let originalKeepFile = await fs.read('src/keep.php')
     let originalTemplate = await fs.read('src/templates/template-0.php')
 
-    // NOTE: This test intentionally keeps `npx` instead of `pnpm exec`. It uses
-    // a `NODE_OPTIONS` hook that overrides `fs.writeFile` to simulate a bad
-    // write, and `pnpm exec` may write a bin shim on startup which would trip
-    // that hook before template migration begins.
     let { exitCode } = await exec(
-      'npx @tailwindcss/upgrade --force',
+      'pnpm exec upgrade --force',
       { env: { NODE_OPTIONS: '--require=./hook.cjs' } },
       { streams: true },
     )
