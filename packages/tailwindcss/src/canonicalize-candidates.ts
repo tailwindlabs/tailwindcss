@@ -298,52 +298,83 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
     // E.g.: `text-sm [line-height:28px]` → `text-sm/7`. This doesn't apply to
     // `leading-*`, because it also sets `--tw-leading`. See
     // `TW_VARIABLE_PROPERTIES`.
+    // The `text-*` utilities pre-computed below, ranked by how preferred
+    // their line-height modifier is. Equivalent spellings may already be
+    // indexed from an earlier call (e.g.: `text-xs/[1]`), and the index
+    // keeps insertion order, so replacements are sorted by this rank to
+    // pick the preferred spelling (e.g.: `text-xs/none`) regardless of
+    // which spelling an earlier call happened to compute first.
+    let preferredReplacements = new Map<string, number>()
+
     if (candidatePropertiesValues.some((x) => x.has('line-height'))) {
       let fontSizeNames = designSystem.theme.keysInNamespaces(['--text'])
-      if (fontSizeNames.length > 0) {
-        let interestingLineHeights = new Set<string | number>()
-        let seenLineHeights = new Set<string>()
-        for (let pairs of candidatePropertiesValues) {
-          if (!pairs.has('line-height')) continue
 
-          for (let lineHeight of pairs.get('line-height')) {
-            if (seenLineHeights.has(lineHeight)) continue
-            seenLineHeights.add(lineHeight)
+      let leadingNamesByValue = new DefaultMap((_value: string) => [] as string[])
+      for (let name of designSystem.theme.keysInNamespaces(['--leading'])) {
+        let value = designSystem.theme.resolveValue(name, ['--leading'])
+        if (value !== null) {
+          leadingNamesByValue.get(value).push(name)
+        }
+      }
 
-            let bareValue = designSystem.storage[SPACING_KEY]?.get(lineHeight) ?? null
-            if (bareValue !== null) {
-              if (isValidSpacingMultiplier(bareValue)) {
-                interestingLineHeights.add(bareValue)
+      // The modifiers that could represent the line-heights that are present,
+      // most preferred first. E.g.: `1` → `none`, `1.625` → `relaxed`,
+      // `28px` → `7`, and anything else as an arbitrary value. Without
+      // pre-computing these, whether `text-xs [line-height:1]` collapses to
+      // `text-xs/none` depends on whether an earlier call happened to compute
+      // `text-xs/none` already.
+      let modifiers = new Set<string>()
+      let seenLineHeights = new Set<string>()
+      for (let pairs of candidatePropertiesValues) {
+        if (!pairs.has('line-height')) continue
 
-                for (let name of fontSizeNames) {
-                  computeUtilitiesPropertiesLookup.get(`text-${name}/${bareValue}`)
-                }
-              } else {
-                interestingLineHeights.add(lineHeight)
+        for (let lineHeight of pairs.get('line-height')) {
+          if (seenLineHeights.has(lineHeight)) continue
+          seenLineHeights.add(lineHeight)
 
-                for (let name of fontSizeNames) {
-                  computeUtilitiesPropertiesLookup.get(`text-${name}/[${lineHeight}]`)
-                }
-              }
-            }
+          // `none` is a shorthand for a line-height of `1`, it is not a
+          // `--leading-*` theme value.
+          if (lineHeight === '1') {
+            modifiers.add('none')
+          }
+
+          for (let name of leadingNamesByValue.get(lineHeight)) {
+            modifiers.add(name)
+          }
+
+          let bareValue = designSystem.storage[SPACING_KEY]?.get(lineHeight) ?? null
+          if (bareValue !== null && isValidSpacingMultiplier(bareValue)) {
+            modifiers.add(`${bareValue}`)
+          } else {
+            modifiers.add(`[${lineHeight}]`)
           }
         }
+      }
 
-        let seenFontSizes = new Set<string>()
-        for (let pairs of candidatePropertiesValues) {
-          if (!pairs.has('font-size')) continue
+      for (let modifier of modifiers) {
+        for (let name of fontSizeNames) {
+          let utility = `text-${name}/${modifier}`
+          if (!preferredReplacements.has(`${prefix}${utility}`)) {
+            preferredReplacements.set(`${prefix}${utility}`, preferredReplacements.size)
+          }
+          computeUtilitiesPropertiesLookup.get(utility)
+        }
+      }
 
-          for (let fontSize of pairs.get('font-size')) {
-            if (seenFontSizes.has(fontSize)) continue
-            seenFontSizes.add(fontSize)
+      let seenFontSizes = new Set<string>()
+      for (let pairs of candidatePropertiesValues) {
+        if (!pairs.has('font-size')) continue
 
-            for (let lineHeight of interestingLineHeights) {
-              if (isValidSpacingMultiplier(lineHeight)) {
-                computeUtilitiesPropertiesLookup.get(`text-[${fontSize}]/${lineHeight}`)
-              } else {
-                computeUtilitiesPropertiesLookup.get(`text-[${fontSize}]/[${lineHeight}]`)
-              }
+        for (let fontSize of pairs.get('font-size')) {
+          if (seenFontSizes.has(fontSize)) continue
+          seenFontSizes.add(fontSize)
+
+          for (let modifier of modifiers) {
+            let utility = `text-[${fontSize}]/${modifier}`
+            if (!preferredReplacements.has(`${prefix}${utility}`)) {
+              preferredReplacements.set(`${prefix}${utility}`, preferredReplacements.size)
             }
+            computeUtilitiesPropertiesLookup.get(utility)
           }
         }
       }
@@ -528,7 +559,15 @@ function collapseCandidates(options: InternalCanonicalizeOptions, candidates: st
             .map((idx) => candidates[idx])
             .sort((a, z) => compareOrder(classOrder.get(z) ?? null, classOrder.get(a) ?? null)),
         )
-        for (let replacement of potentialReplacements) replacements.add(replacement)
+        // Try preferred spellings first, independent of the order in which
+        // equivalent utilities were indexed by earlier calls. Replacements
+        // without a rank keep their existing relative order.
+        let orderedReplacements = Array.from(potentialReplacements).sort(
+          (a, z) =>
+            (preferredReplacements.get(a) ?? preferredReplacements.size) -
+            (preferredReplacements.get(z) ?? preferredReplacements.size),
+        )
+        for (let replacement of orderedReplacements) replacements.add(replacement)
 
         for (let replacement of replacements) {
           let signature =
