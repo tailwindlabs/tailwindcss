@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { expect, it } from 'vitest'
 import { serializeBatches } from '../../utils/serial-batches'
 import { createWatchers, filterChangedFiles, shutdownWatchMode } from './index'
@@ -30,6 +31,44 @@ it('removes duplicate output and map events from a coalesced batch', () => {
       'output.css.map',
     ),
   ).toEqual(['source.html'])
+})
+
+it('skips version control metadata in automatic sources without losing other changes', () => {
+  let base = path.resolve('project')
+  let dependency = path.join(base, '.jj', 'theme.css')
+  let source = path.join(base, '.jj-backup', 'page.html')
+  let metadata = path.join(base, '.jj', 'working_copy', 'checkout')
+  let files = [
+    metadata,
+    path.join(base, 'nested', '.git', 'index'),
+    path.join(base, '.hg', 'dirstate'),
+    path.join(base, '.svn', 'wc.db'),
+    source,
+    dependency,
+  ]
+
+  let scanner = {
+    normalizedSources: [base, path.join(base, 'src')].map((base) => ({ base, pattern: '**/*' })),
+  }
+  scanner.normalizedSources.push({ base, pattern: 'input.css' })
+  expect(filterChangedFiles(files, null, false, scanner, [dependency])).toEqual([
+    source,
+    dependency,
+  ])
+
+  scanner.normalizedSources.push({ base: path.join(base, '.jj', 'working_copy'), pattern: '**/*' })
+  expect(filterChangedFiles(files, null, false, scanner, [dependency])).toEqual([
+    metadata,
+    source,
+    dependency,
+  ])
+})
+
+it('keeps changes when an explicit glob can match a metadata directory', () => {
+  let base = path.resolve('project')
+  let file = path.join(base, '.jj', 'working_copy', 'page.html')
+  let scanner = { normalizedSources: [{ base, pattern: '.j*/working_copy/*.html' }] }
+  expect(filterChangedFiles([file], null, false, scanner)).toEqual([file])
 })
 
 it('flushes a collected event when shutdown cancels its debounce timer', async () => {
