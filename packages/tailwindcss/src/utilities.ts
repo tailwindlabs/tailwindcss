@@ -189,7 +189,7 @@ export function withAlpha(value: string, alpha: string): string {
   // safe to pass through as-is, like `var(--my-opacity)`.
   let alphaAsNumber = Number(alpha)
   if (!Number.isNaN(alphaAsNumber)) {
-    alpha = `${alphaAsNumber * 100}%`
+    alpha = `${Number((alphaAsNumber * 100).toFixed(10))}%`
   }
 
   // No need for `color-mix` if the alpha is `100%`
@@ -209,7 +209,7 @@ export function replaceAlpha(value: string, alpha: string): string {
   // safe to pass through as-is, like `var(--my-opacity)`.
   let alphaAsNumber = Number(alpha)
   if (!Number.isNaN(alphaAsNumber)) {
-    alpha = `${alphaAsNumber * 100}%`
+    alpha = `${Number((alphaAsNumber * 100).toFixed(10))}%`
   }
 
   return `oklab(from ${value} l a b / ${alpha})`

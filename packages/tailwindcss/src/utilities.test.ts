@@ -1,7 +1,12 @@
 import { describe, expect, test, vi } from 'vitest'
 import { compile } from '.'
 import { compileCss, run } from './test-utils/run'
-import { isValidFunctionalUtilityName, isValidStaticUtilityName } from './utilities'
+import {
+  isValidFunctionalUtilityName,
+  isValidStaticUtilityName,
+  replaceAlpha,
+  withAlpha,
+} from './utilities'
 
 const css = String.raw
 
@@ -31841,4 +31846,10 @@ describe('custom utilities', () => {
       "
     `)
   })
+})
+
+test('decimal alpha values are converted to percentages without floating point noise', () => {
+  expect(withAlpha('red', '0.07')).toBe('color-mix(in oklab, red 7%, transparent)')
+  expect(withAlpha('red', '0.29')).toBe('color-mix(in oklab, red 29%, transparent)')
+  expect(replaceAlpha('red', '0.57')).toBe('oklab(from red l a b / 57%)')
 })
