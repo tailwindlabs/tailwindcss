@@ -263,3 +263,24 @@ it('should keep CSS as-is before existing `@layer` at-rules', async () => {
     }"
   `)
 })
+
+it('should migrate `@variants` inside `@layer utilities` to `@utility`', async () => {
+  expect(
+    await migrate(
+      css`
+        @layer utilities {
+          @variants hover, focus {
+            .foo {
+              color: red;
+            }
+          }
+        }
+      `,
+      config,
+    ),
+  ).toMatchInlineSnapshot(`
+    "@utility foo {
+      color: red;
+    }"
+  `)
+})

@@ -33,3 +33,37 @@ it('should replace `@variants` with `@layer utilities`', async () => {
     }"
   `)
 })
+
+it('should unwrap `@variants` that is already inside an `@layer`', async () => {
+  expect(
+    await migrate(css`
+      @layer utilities {
+        @variants hover, focus {
+          .foo {
+            color: red;
+          }
+        }
+
+        @media print {
+          @variants hover {
+            .bar {
+              color: blue;
+            }
+          }
+        }
+      }
+    `),
+  ).toMatchInlineSnapshot(`
+    "@layer utilities {
+        .foo {
+          color: red;
+        }
+
+      @media print {
+          .bar {
+            color: blue;
+          }
+      }
+    }"
+  `)
+})
