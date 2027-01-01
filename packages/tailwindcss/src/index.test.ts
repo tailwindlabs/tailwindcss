@@ -2608,6 +2608,216 @@ describe('Parsing theme values from CSS', () => {
     `)
   })
 
+  test('top-level keyframes replace theme keyframes with the same name', async () => {
+    expect(
+      await run(
+        ['animate-spin'],
+        css`
+          @theme {
+            --animate-spin: spin 1s linear infinite;
+            @keyframes spin {
+              to {
+                transform: rotate(360deg);
+              }
+            }
+            @keyframes pulse {
+              50% {
+                opacity: 0.5;
+              }
+            }
+          }
+
+          @keyframes spin {
+            to {
+              transform: rotate(-360deg);
+            }
+          }
+
+          @keyframes pulse {
+            from {
+              opacity: 0;
+            }
+          }
+
+          .loader {
+            animation: pulse 2s infinite;
+          }
+
+          @tailwind utilities;
+        `,
+      ),
+    ).toMatchInlineSnapshot(`
+      "
+      :root, :host {
+        --animate-spin: spin 1s linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(-360deg);
+        }
+      }
+
+      @keyframes pulse {
+        from {
+          opacity: 0;
+        }
+      }
+
+      .loader {
+        animation: 2s infinite pulse;
+      }
+
+      .animate-spin {
+        animation: var(--animate-spin);
+      }
+      "
+    `)
+  })
+
+  test('only top-level keyframes that come after theme keyframes replace them', async () => {
+    expect(
+      await compileCss(css`
+        @theme {
+          @keyframes spin {
+            to {
+              transform: rotate(360deg);
+            }
+          }
+          @keyframes pulse {
+            50% {
+              opacity: 0.5;
+            }
+          }
+          @keyframes bounce {
+            50% {
+              transform: none;
+            }
+          }
+          @keyframes ping {
+            to {
+              scale: 2;
+            }
+          }
+          @keyframes wobble {
+            to {
+              rotate: 5deg;
+            }
+          }
+        }
+
+        /* A quoted or escaped name is the same animation name */
+        @keyframes 'spin' {
+          to {
+            transform: rotate(-360deg);
+          }
+        }
+        @keyframes w\6f bble {
+          to {
+            rotate: -5deg;
+          }
+        }
+
+        /* Keyframes in an at-rule or a layer don't replace the theme keyframes */
+        @media (prefers-reduced-motion: reduce) {
+          @keyframes pulse {
+            to {
+              opacity: 1;
+            }
+          }
+        }
+        @layer components {
+          @keyframes pulse {
+            to {
+              opacity: 0.75;
+            }
+          }
+        }
+
+        /* Empty keyframes don't replace the theme keyframes */
+        @keyframes bounce {
+        }
+
+        /* Theme keyframes that come later still win */
+        @keyframes ping {
+          to {
+            scale: 3;
+          }
+        }
+        @theme {
+          @keyframes ping {
+            to {
+              scale: 4;
+            }
+          }
+        }
+
+        .x {
+          animation:
+            spin 1s,
+            pulse 1s,
+            bounce 1s,
+            ping 1s,
+            wobble 1s;
+        }
+
+        @tailwind utilities;
+      `),
+    ).toMatchInlineSnapshot(`
+      "
+      @keyframes spin {
+        to {
+          transform: rotate(-360deg);
+        }
+      }
+
+      @keyframes wobble {
+        to {
+          rotate: -5deg;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        @keyframes pulse {
+          to {
+            opacity: 1;
+          }
+        }
+      }
+
+      @layer components {
+        @keyframes pulse {
+          to {
+            opacity: .75;
+          }
+        }
+      }
+
+      @keyframes ping {
+        to {
+          scale: 4;
+        }
+      }
+
+      .x {
+        animation: 1s spin, 1s pulse, 1s bounce, 1s ping, 1s wobble;
+      }
+
+      @keyframes pulse {
+        50% {
+          opacity: .5;
+        }
+      }
+
+      @keyframes bounce {
+        50% {
+          transform: none;
+        }
+      }
+      "
+    `)
+  })
+
   test('keyframes outside of `@theme are always preserved', async () => {
     expect(
       await compileCss(css`
@@ -5908,6 +6118,51 @@ describe('`@reference "…" imports`', () => {
         animation: var(--animate-spin, spin 1s linear infinite);
       }
 
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      "
+    `)
+  })
+
+  test('keyframes in a `@reference`-ed stylesheet do not replace theme keyframes', async () => {
+    let compiler = await compile(
+      css`
+        @reference "./app.css";
+        .loader {
+          animation: spin 1s linear infinite;
+        }
+      `,
+      {
+        async loadStylesheet() {
+          return {
+            path: '',
+            base: '/',
+            content: css`
+              @theme {
+                @keyframes spin {
+                  to {
+                    transform: rotate(360deg);
+                  }
+                }
+              }
+              @keyframes spin {
+                to {
+                  transform: rotate(-360deg);
+                }
+              }
+            `,
+          }
+        },
+      },
+    )
+
+    expect(compiler.build([])).toMatchInlineSnapshot(`
+      ".loader {
+        animation: spin 1s linear infinite;
+      }
       @keyframes spin {
         to {
           transform: rotate(360deg);

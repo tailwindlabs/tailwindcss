@@ -84,6 +84,12 @@ function throwOnLoadStylesheet(): never {
   throw new Error('No `loadStylesheet` function provided to `compile`')
 }
 
+function hasDeclarations(nodes: AstNode[]): boolean {
+  return nodes.some(
+    (node) => node.kind === 'declaration' || ('nodes' in node && hasDeclarations(node.nodes)),
+  )
+}
+
 function parseThemeOptions(params: string) {
   let options = ThemeOptions.NONE
   let prefix = null
@@ -542,6 +548,18 @@ async function parseCss(
       }
 
       return WalkAction.Continue
+    }
+
+    // A top-level `@keyframes` replaces the theme `@keyframes` with the same
+    // name defined before it, since the theme `@keyframes` are printed at the
+    // end of the stylesheet.
+    if (
+      node.name === '@keyframes' &&
+      !ctx.context.reference &&
+      ctx.path().length === 0 &&
+      hasDeclarations(node.nodes)
+    ) {
+      theme.removeKeyframes(node.params)
     }
 
     // Handle `@theme`
