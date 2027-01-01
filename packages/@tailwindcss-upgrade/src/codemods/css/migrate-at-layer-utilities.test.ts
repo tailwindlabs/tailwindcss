@@ -194,6 +194,123 @@ it('should leave non-class utilities alone', async () => {
   `)
 })
 
+it('should keep classes that are not valid `@utility` names in the `@layer`', async () => {
+  expect(
+    await migrate(css`
+      @layer components {
+        .ProseMirror {
+          outline: none;
+        }
+
+        .ProseMirror p {
+          margin: 0;
+        }
+
+        .foo\:bar {
+          color: red;
+        }
+
+        .foo .ProseMirror {
+          color: green;
+        }
+
+        @media print {
+          .ProseMirror {
+            color: black;
+          }
+        }
+      }
+    `),
+  ).toMatchInlineSnapshot(`
+    "
+    @utility foo {
+      & .ProseMirror {
+        color: green;
+      }
+    }
+
+    @layer components {
+      .ProseMirror {
+        outline: none;
+      }
+
+      .ProseMirror p {
+        margin: 0;
+      }
+
+      .foo\\:bar {
+        color: red;
+      }
+
+      @media print {
+        .ProseMirror {
+          color: black;
+        }
+      }
+    }
+    "
+  `)
+})
+
+it('should keep the other selectors of a list when only some of them become an `@utility`', async () => {
+  expect(
+    await migrate(css`
+      @layer components {
+        .foo,
+        .ProseMirror,
+        h1 {
+          color: red;
+        }
+      }
+    `),
+  ).toMatchInlineSnapshot(`
+    "
+    @utility foo {
+      color: red;
+    }
+
+    @layer components {
+      .ProseMirror,
+      h1 {
+        color: red;
+      }
+    }
+    "
+  `)
+})
+
+it('should keep nested rules of a class that is not a valid `@utility` name', async () => {
+  expect(
+    await migrate(css`
+      @layer components {
+        .ProseMirror {
+          .foo {
+            color: red;
+          }
+        }
+
+        .foo {
+          color: blue;
+        }
+      }
+    `),
+  ).toMatchInlineSnapshot(`
+    "
+    @utility foo {
+      color: blue;
+    }
+
+    @layer components {
+      .ProseMirror {
+        .foo {
+          color: red;
+        }
+      }
+    }
+    "
+  `)
+})
+
 it('should not convert empty classes into `@utility` since that would make them invalid', async () => {
   expect(
     await migrate(css`
