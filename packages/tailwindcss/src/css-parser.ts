@@ -159,15 +159,7 @@ export function parse(input: string, opts?: ParseOptions) {
     else if (currentChar === SLASH && input.charCodeAt(i + 1) === ASTERISK) {
       let start = i
 
-      for (let j = i + 2; j < input.length; j++) {
-        peekChar = input.charCodeAt(j)
-
-        // End of the comment.
-        if (peekChar === ASTERISK && input.charCodeAt(j + 1) === SLASH) {
-          i = j + 1
-          break
-        }
-      }
+      i = findCommentEnd(input, i, source)
 
       let commentString = input.slice(start, i + 1)
 
@@ -280,16 +272,7 @@ export function parse(input: string, opts?: ParseOptions) {
 
         // Start of a comment.
         else if (peekChar === SLASH && input.charCodeAt(j + 1) === ASTERISK) {
-          for (let k = j + 2; k < input.length; k++) {
-            peekChar = input.charCodeAt(k)
-
-            // End of the comment.
-            if (peekChar === ASTERISK && input.charCodeAt(k + 1) === SLASH) {
-              j = k + 1
-              break
-            }
-          }
-
+          j = findCommentEnd(input, j, source)
           continue
         }
 
@@ -900,6 +883,32 @@ function endsHexEscape(input: string, idx: number): boolean {
   }
 
   return false
+}
+
+// Returns the index of the `/` that ends the comment starting at `startIdx`.
+//
+// A comment that is never closed would swallow the rest of the input, so we
+// throw instead of parsing the commented out CSS as if it was not a comment.
+//
+// E.g.:
+//
+// ```css
+// .foo {
+//   color: red;
+// }
+// /* .bar {
+// ^^ Missing */
+//   color: blue;
+// }
+// ```
+function findCommentEnd(input: string, startIdx: number, source: Source | null): number {
+  for (let i = startIdx + 2; i < input.length; i++) {
+    if (input.charCodeAt(i) === ASTERISK && input.charCodeAt(i + 1) === SLASH) {
+      return i + 1
+    }
+  }
+
+  throw new CssSyntaxError('Unterminated comment', source ? [source, startIdx, startIdx + 2] : null)
 }
 
 function parseString(

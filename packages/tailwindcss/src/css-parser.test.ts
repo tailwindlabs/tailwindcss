@@ -1776,6 +1776,55 @@ describe.each(['Unix', 'Windows'])('Line endings: %s', (lineEndings) => {
       )
     })
 
+    it('should error when an unterminated comment is used', () => {
+      let input = css`
+        .foo {
+          color: red;
+        }
+        /* .bar {
+          color: blue;
+        }
+      `
+
+      expect(() => parse(input)).toThrowErrorMatchingInlineSnapshot(
+        `[CssSyntaxError: Unterminated comment]`,
+      )
+
+      expect(() => parseWithLoc(input)).toThrowErrorMatchingInlineSnapshot(
+        `[CssSyntaxError: input.css:5:9: Unterminated comment]`,
+      )
+    })
+
+    it('should error when an unterminated comment is used inside of a rule', () => {
+      expect(() =>
+        parse('.foo { color: red; /* color: blue; }'),
+      ).toThrowErrorMatchingInlineSnapshot(`[CssSyntaxError: Unterminated comment]`)
+
+      expect(() =>
+        parseWithLoc('.foo { color: red; /* color: blue; }'),
+      ).toThrowErrorMatchingInlineSnapshot(`[CssSyntaxError: input.css:1:20: Unterminated comment]`)
+    })
+
+    it('should error when an unterminated comment is used in a custom property', () => {
+      expect(() =>
+        parse('.foo { --bar: red /* ; color: blue; }'),
+      ).toThrowErrorMatchingInlineSnapshot(`[CssSyntaxError: Unterminated comment]`)
+
+      expect(() =>
+        parseWithLoc('.foo { --bar: red /* ; color: blue; }'),
+      ).toThrowErrorMatchingInlineSnapshot(`[CssSyntaxError: input.css:1:19: Unterminated comment]`)
+    })
+
+    it('should error when an unterminated license comment is used', () => {
+      expect(() => parse('.foo { color: red; } /*! License')).toThrowErrorMatchingInlineSnapshot(
+        `[CssSyntaxError: Unterminated comment]`,
+      )
+
+      expect(() =>
+        parseWithLoc('.foo { color: red; } /*! License'),
+      ).toThrowErrorMatchingInlineSnapshot(`[CssSyntaxError: input.css:1:22: Unterminated comment]`)
+    })
+
     it('should error when a declaration is incomplete', () => {
       expect(() => parse('.foo { bar }')).toThrowErrorMatchingInlineSnapshot(
         `[CssSyntaxError: Invalid declaration: \`bar\`]`,
