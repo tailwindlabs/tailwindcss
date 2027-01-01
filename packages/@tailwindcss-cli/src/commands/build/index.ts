@@ -28,6 +28,7 @@ import { drainStdin, outputFile } from './utils'
 const css = String.raw
 const DEBUG = env.DEBUG
 const DEFAULT_POLL_INTERVAL_MS = 250
+const VCS_DIRECTORIES = ['.git', '.hg', '.jj', '.svn'].map((name) => path.sep + name + path.sep)
 
 export function options() {
   return {
@@ -342,8 +343,13 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
 
     async function handleChanges(files: string[]) {
       try {
-        // Ignore our own writes so they don't trigger another rebuild.
-        files = filterChangedFiles(files, args['--output'], args['--map'])
+        files = filterChangedFiles(
+          files,
+          args['--output'],
+          args['--map'],
+          scanner,
+          fullRebuildPaths,
+        )
         if (files.length === 0) return
 
         using I = new Instrumentation()
@@ -865,8 +871,27 @@ export function filterChangedFiles(
   files: string[],
   output: string | null,
   map: boolean | string,
+  scanner?: Pick<Scanner, 'normalizedSources'>,
+  fullRebuildPaths: string[] = [],
 ): string[] {
-  return files.filter((file) => file !== output && file !== map)
+  let sources: Scanner['normalizedSources'] | undefined
+  return files.filter((file) => {
+    if (file === output || file === map) return false
+    if (!scanner || !isVcsMetadata(file) || fullRebuildPaths.includes(file)) return true
+
+    // Only skip metadata ignored by automatic detection. An explicit pattern
+    // can match it even when the directory name itself contains a wildcard.
+    sources ??= scanner.normalizedSources
+    return sources.some(
+      ({ base, pattern }) =>
+        (pattern !== '**/*' && pattern.includes('*')) ||
+        (file.startsWith(base + path.sep) && !isVcsMetadata(file.slice(base.length))),
+    )
+  })
+}
+
+function isVcsMetadata(file: string) {
+  return VCS_DIRECTORIES.some((dir) => file.includes(dir))
 }
 
 function getRebuildStrategy(
