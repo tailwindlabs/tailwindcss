@@ -480,9 +480,15 @@ export function buildPluginApi({
         }
 
         if (options?.supportsNegativeValues) {
-          designSystem.utilities.functional(`-${name}`, compileFn({ negative: true }), { types })
+          designSystem.utilities.functional(`-${name}`, compileFn({ negative: true }), {
+            types,
+            fromPlugin: true,
+          })
         }
-        designSystem.utilities.functional(name, compileFn({ negative: false }), { types })
+        designSystem.utilities.functional(name, compileFn({ negative: false }), {
+          types,
+          fromPlugin: true,
+        })
 
         designSystem.utilities.suggest(name, () => {
           let values = options?.values ?? {}

@@ -92,6 +92,7 @@ type SuggestionDefinition =
 
 export type UtilityOptions = {
   types: string[]
+  fromPlugin?: boolean
 }
 
 export type Utility = {
