@@ -30,7 +30,7 @@ export function optimize(
   input: string,
   { file = 'input.css', minify = false, map }: OptimizeOptions = {},
 ): TransformResult {
-  function optimize(code: Buffer | Uint8Array, map: string | undefined) {
+  function optimize(code: Buffer | Uint8Array, map: string | undefined, exclude = 0) {
     return transform({
       filename: file,
       code,
@@ -44,7 +44,7 @@ export function optimize(
         deepSelectorCombinator: true,
       },
       include: Features.Nesting | Features.MediaQueries,
-      exclude: Features.LogicalProperties | Features.DirSelector | Features.LightDark,
+      exclude: Features.LogicalProperties | Features.DirSelector | Features.LightDark | exclude,
       targets: {
         safari: (16 << 16) | (4 << 8),
         ios_saf: (16 << 16) | (4 << 8),
@@ -57,7 +57,12 @@ export function optimize(
 
   // Running Lightning CSS twice to ensure that adjacent rules are merged after
   // nesting is applied. This creates a more optimized output.
-  let result = optimize(Buffer.from(input), map)
+  //
+  // Vendor prefixes are only added in the second pass. Lightning CSS adds some
+  // of them again on every pass, e.g. `-webkit-mask-image` for
+  // `mask-image: var(--a)` or `-webkit-text-decoration` for
+  // `text-decoration: inherit`.
+  let result = optimize(Buffer.from(input), map, Features.VendorPrefixes)
   map = result.map?.toString()
 
   result.warnings = result.warnings.filter((warning) => {
