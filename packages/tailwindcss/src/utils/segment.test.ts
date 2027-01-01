@@ -21,6 +21,11 @@ it('should not split inside of curlies', () => {
   expect(segment('a:{b:c}:d', ':')).toEqual(['a', '{b:c}', 'd'])
 })
 
+it('should split after deeply nested delimiters are closed', () => {
+  let nested = `${'('.repeat(257)}value${')'.repeat(257)}`
+  expect(segment(`${nested}:after`, ':')).toEqual([nested, 'after'])
+})
+
 it('should not split inside of double quotes', () => {
   expect(segment('a:"b:c":d', ':')).toEqual(['a', '"b:c"', 'd'])
 })
