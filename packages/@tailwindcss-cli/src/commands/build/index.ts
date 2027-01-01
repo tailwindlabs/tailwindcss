@@ -311,6 +311,20 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
       negated: true,
     })
 
+    // Don't count variable references in the previous output as usage in the next build.
+    let output = args['--output']
+    if (output && output !== '-') {
+      sources.push({
+        base: path.dirname(output),
+        // Match the literal filename through brace expansion and glob matching.
+        pattern: path
+          .basename(output)
+          .replace(/[?*[\]{}\\]/g, '[$&]')
+          .replace(/[{}]/g, '\\$&'),
+        negated: true,
+      })
+    }
+
     if (inputFilePath !== null) {
       sources.push({
         base: path.dirname(inputFilePath),
