@@ -324,7 +324,9 @@ export function cloneVariant<T extends Variant>(variant: T): T {
 // generates (and optimizes) deeply nested CSS that can exceed the call stack.
 const MAX_STACKED_VARIANTS = 64
 
-export function* parseCandidate(input: string, designSystem: DesignSystem): Iterable<Candidate> {
+export function parseCandidate(input: string, designSystem: DesignSystem): Candidate[] {
+  let candidates: Candidate[] = []
+
   // hover:focus:underline
   // ^^^^^ ^^^^^^           -> Variants
   //             ^^^^^^^^^  -> Base
@@ -334,8 +336,8 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
   // all utilities must start with that variant which we will then remove from
   // the variant list so no other part of the codebase has to know about it.
   if (designSystem.theme.prefix) {
-    if (rawVariants.length === 1) return null
-    if (rawVariants[0] !== designSystem.theme.prefix) return null
+    if (rawVariants.length === 1) return candidates
+    if (rawVariants[0] !== designSystem.theme.prefix) return candidates
 
     rawVariants.shift()
   }
@@ -346,13 +348,13 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
   // element.
   let base = rawVariants.pop()!
 
-  if (rawVariants.length > MAX_STACKED_VARIANTS) return
+  if (rawVariants.length > MAX_STACKED_VARIANTS) return candidates
 
   let parsedCandidateVariants: Variant[] = []
 
   for (let i = rawVariants.length - 1; i >= 0; --i) {
     let parsedVariant = designSystem.parseVariant(rawVariants[i])
-    if (parsedVariant === null) return
+    if (parsedVariant === null) return candidates
 
     parsedCandidateVariants.push(parsedVariant)
   }
@@ -375,13 +377,13 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
   // Check for an exact match of a static utility first as long as it does not
   // look like an arbitrary value.
   if (designSystem.utilities.has(base, 'static') && !base.includes('[')) {
-    yield {
+    candidates.push({
       kind: 'static',
       root: base,
       variants: parsedCandidateVariants,
       important,
       raw: input,
-    }
+    })
   }
 
   // If there's more than one modifier, the utility is invalid.
@@ -390,7 +392,7 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
   //
   // - `bg-red-500/50/50`
   let parts = segment(base, '/')
-  if (parts.length > 2) return
+  if (parts.length > 2) return candidates
 
   // Figure out the new base and the modifier segment if present.
   //
@@ -409,12 +411,12 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
   //                                                        ^^                  ^^
   //                                           `bg-[#0088cc]/[]` or `bg-[#0088cc]/()`.
   //                                                         ^^                   ^^
-  if (modifierSegment !== null && parsedModifier === null) return
+  if (modifierSegment !== null && parsedModifier === null) return candidates
 
   // Arbitrary properties
   if (baseWithoutModifier[0] === '[') {
     // Arbitrary properties should end with a `]`.
-    if (baseWithoutModifier[baseWithoutModifier.length - 1] !== ']') return
+    if (baseWithoutModifier[baseWithoutModifier.length - 1] !== ']') return candidates
 
     // The property part of the arbitrary property can only start with a-z
     // lowercase or a dash `-` in case of vendor prefixes such as `-webkit-`
@@ -423,7 +425,7 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
     // Otherwise, it is an invalid candidate, and skip continue parsing.
     let charCode = baseWithoutModifier.charCodeAt(1)
     if (charCode !== DASH && !(charCode >= LOWER_A && charCode <= LOWER_Z)) {
-      return
+      return candidates
     }
 
     // A leading `-` has to start an identifier, otherwise the property is not
@@ -443,7 +445,7 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
         !(nextCharCode >= LOWER_A && nextCharCode <= LOWER_Z) &&
         !(nextCharCode >= UPPER_A && nextCharCode <= UPPER_Z)
       ) {
-        return
+        return candidates
       }
     }
 
@@ -457,20 +459,20 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
     // also verify that the colon is not the first or last character in the
     // candidate, because that would make it invalid as well.
     let idx = baseWithoutModifier.indexOf(':')
-    if (idx === -1 || idx === 0 || idx === baseWithoutModifier.length - 1) return
+    if (idx === -1 || idx === 0 || idx === baseWithoutModifier.length - 1) return candidates
 
     let property = baseWithoutModifier.slice(0, idx)
 
     // The property ends up in the CSS as-is, so it has the same restrictions
     // as the value. E.g.: `[a/*b:red]` would start a comment.
-    if (!isValidArbitrary(property)) return
+    if (!isValidArbitrary(property)) return candidates
 
     let value = decodeValidArbitraryValue(baseWithoutModifier.slice(idx + 1), true)
 
     // Values can't contain `;` or `}` characters at the top-level.
-    if (value === null) return
+    if (value === null) return candidates
 
-    yield {
+    candidates.push({
       kind: 'arbitrary',
       property,
       value,
@@ -478,14 +480,14 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
       variants: parsedCandidateVariants,
       important,
       raw: input,
-    }
+    })
 
-    return
+    return candidates
   }
 
   // The different "versions"" of a candidate that are utilities
   // e.g. `['bg', 'red-500']` and `['bg-red', '500']`
-  let roots: Iterable<Root>
+  let roots: Root[]
 
   // If the base of the utility ends with a `]`, then we know it's an arbitrary
   // value. This also means that everything before the `[…]` part should be the
@@ -504,13 +506,13 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
   // ```
   if (baseWithoutModifier[baseWithoutModifier.length - 1] === ']') {
     let idx = baseWithoutModifier.indexOf('-[')
-    if (idx === -1) return
+    if (idx === -1) return candidates
 
     let root = baseWithoutModifier.slice(0, idx)
 
     // The root of the utility should exist as-is in the utilities map. If not,
     // it's an invalid utility and we can skip continue parsing.
-    if (!designSystem.utilities.has(root, 'functional')) return
+    if (!designSystem.utilities.has(root, 'functional')) return candidates
 
     let value = baseWithoutModifier.slice(idx + 1)
 
@@ -530,13 +532,13 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
   // ```
   else if (baseWithoutModifier[baseWithoutModifier.length - 1] === ')') {
     let idx = baseWithoutModifier.indexOf('-(')
-    if (idx === -1) return
+    if (idx === -1) return candidates
 
     let root = baseWithoutModifier.slice(0, idx)
 
     // The root of the utility should exist as-is in the utilities map. If not,
     // it's an invalid utility and we can skip continue parsing.
-    if (!designSystem.utilities.has(root, 'functional')) return
+    if (!designSystem.utilities.has(root, 'functional')) return candidates
 
     let value = baseWithoutModifier.slice(idx + 2, -1)
 
@@ -550,10 +552,10 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
 
     // An arbitrary value with `(…)` should always start with `--` since it
     // represents a CSS variable.
-    if (value[0] !== '-' || value[1] !== '-') return
+    if (value[0] !== '-' || value[1] !== '-') return candidates
 
     // Values can't contain `;` or `}` characters at the top-level.
-    if (!isValidArbitrary(value)) return
+    if (!isValidArbitrary(value)) return candidates
 
     roots = [[root, dataType === null ? `[var(${value})]` : `[${dataType}:var(${value})]`]]
   }
@@ -581,7 +583,7 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
     }
 
     if (value === null) {
-      yield candidate
+      candidates.push(candidate)
       continue
     }
 
@@ -591,7 +593,7 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
 
       if (valueIsArbitrary) {
         // Arbitrary values must end with a `]`.
-        if (value[value.length - 1] !== ']') return
+        if (value[value.length - 1] !== ']') return candidates
 
         // The value becomes the value of a declaration, e.g. `bg-[url(/a/*.png)]`.
         let arbitraryValue = decodeValidArbitraryValue(value.slice(startArbitraryIdx + 1, -1), true)
@@ -652,8 +654,10 @@ export function* parseCandidate(input: string, designSystem: DesignSystem): Iter
       }
     }
 
-    yield candidate
+    candidates.push(candidate)
   }
+
+  return candidates
 }
 
 function parseModifier(modifier: string): CandidateModifier | null {
@@ -941,14 +945,16 @@ type Root = [
   value: string | null,
 ]
 
-function* findRoots(
+function findRoots(
   input: string,
   exists: (input: string) => boolean,
   maxRootLength: number,
-): Iterable<Root> {
+): Root[] {
+  let roots: Root[] = []
+
   // If there is an exact match, then that's the root.
   if (exists(input)) {
-    yield [input, null]
+    roots.push([input, null])
   }
 
   // Otherwise test every permutation of the input by iteratively removing
@@ -982,7 +988,7 @@ function* findRoots(
       // `@-2xl:flex` would be considered the same.
       if (root[0] === '@' && exists('@') && input[idx] === '-') break
 
-      yield root
+      roots.push(root)
     }
 
     idx = input.lastIndexOf('-', idx - 1)
@@ -991,8 +997,10 @@ function* findRoots(
   // Try '@' variant after permutations. This allows things like `@max` of `@max-foo-bar`
   // to match before looking for `@`.
   if (input[0] === '@' && exists('@')) {
-    yield ['@', input.slice(1)]
+    roots.push(['@', input.slice(1)])
   }
+
+  return roots
 }
 
 export function printCandidate(designSystem: DesignSystem, candidate: Candidate) {

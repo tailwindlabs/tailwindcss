@@ -14,7 +14,6 @@ import type { Candidate, CandidateModifier, NamedUtilityValue } from './candidat
 import type { DesignSystem } from './design-system'
 import type { Theme, ThemeKey } from './theme'
 import { compareBreakpoints } from './utils/compare-breakpoints'
-import { DefaultMap } from './utils/default-map'
 import { dimensions } from './utils/dimensions'
 import { unescape } from './utils/escape'
 import {
@@ -101,7 +100,7 @@ export type Utility = {
 }
 
 export class Utilities {
-  private utilities = new DefaultMap<string, Utility[]>(() => [])
+  private utilities = new Map<string, Utility[]>()
 
   private completions = new Map<string, () => SuggestionGroup[]>()
 
@@ -111,22 +110,33 @@ export class Utilities {
    */
   public maxNameLength = 0
 
-  static(name: string, compileFn: CompileFn<'static'>) {
-    this.utilities.get(name).push({ kind: 'static', compileFn })
+  private add(name: string, utility: Utility) {
+    let utilities = this.utilities.get(name)
+    if (utilities === undefined) this.utilities.set(name, [utility])
+    else utilities.push(utility)
     this.maxNameLength = Math.max(this.maxNameLength, name.length)
+  }
+
+  static(name: string, compileFn: CompileFn<'static'>) {
+    this.add(name, { kind: 'static', compileFn })
   }
 
   functional(name: string, compileFn: CompileFn<'functional'>, options?: UtilityOptions) {
-    this.utilities.get(name).push({ kind: 'functional', compileFn, options })
-    this.maxNameLength = Math.max(this.maxNameLength, name.length)
+    this.add(name, { kind: 'functional', compileFn, options })
   }
 
   has(name: string, kind: 'static' | 'functional') {
-    return this.utilities.has(name) && this.utilities.get(name).some((fn) => fn.kind === kind)
+    let utilities = this.utilities.get(name)
+    if (utilities === undefined) return false
+
+    for (let utility of utilities) {
+      if (utility.kind === kind) return true
+    }
+    return false
   }
 
   get(name: string) {
-    return this.utilities.has(name) ? this.utilities.get(name) : []
+    return this.utilities.get(name) ?? []
   }
 
   getCompletions(name: string): SuggestionGroup[] {

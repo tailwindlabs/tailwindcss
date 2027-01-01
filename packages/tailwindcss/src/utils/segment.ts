@@ -27,6 +27,10 @@ const closingBracketStack = new Uint8Array(256)
  *        ╰──────────────┴──┴───────────── Ignored b/c inside >= 1 levels of parens
  */
 export function segment(input: string, separator: string) {
+  // Fast path: without the separator there is nothing to split. Most
+  // candidates have no variants (`:`) and no modifier (`/`).
+  if (separator.length === 1 && !input.includes(separator)) return [input]
+
   // SAFETY: We can use an index into a shared buffer because this function is
   // synchronous, non-recursive, and runs in a single-threaded environment.
   let stackPos = 0
