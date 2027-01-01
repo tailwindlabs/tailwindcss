@@ -1,5 +1,5 @@
 import type { DesignSystem } from './design-system'
-import { decodeArbitraryValue } from './utils/decode-arbitrary-value'
+import { decodeArbitraryValue, IS_IMAGE_SET } from './utils/decode-arbitrary-value'
 import { DefaultMap } from './utils/default-map'
 import { isValidArbitrary } from './utils/is-valid-arbitrary'
 import { segment } from './utils/segment'
@@ -1269,8 +1269,16 @@ function simplifyArbitraryVariant(input: string) {
   return simplifyArbitraryVariantCache.get(input)
 }
 
-function recursivelyEscapeUnderscores(ast: ValueParser.ValueAstNode[]) {
+function recursivelyEscapeUnderscores(ast: ValueParser.ValueAstNode[], inImageSet = false) {
   for (let node of ast) {
+    // Preserve quoted URLs like url(), but still escape arguments of an adjacent type().
+    if (inImageSet && (node.value[0] === '"' || node.value[0] === "'")) {
+      // The decoder consumes the backslash immediately before an underscore.
+      node.value = node.value.replaceAll('\\_', '\\\\_')
+      if (node.kind === 'function') recursivelyEscapeUnderscores(node.nodes)
+      continue
+    }
+
     switch (node.kind) {
       case 'function': {
         if (node.value === 'url' || node.value.endsWith('_url')) {
@@ -1293,7 +1301,7 @@ function recursivelyEscapeUnderscores(ast: ValueParser.ValueAstNode[]) {
         }
 
         node.value = escapeUnderscore(node.value)
-        recursivelyEscapeUnderscores(node.nodes)
+        recursivelyEscapeUnderscores(node.nodes, IS_IMAGE_SET.test(node.value))
         break
       }
       case 'separator':

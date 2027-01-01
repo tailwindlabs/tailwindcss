@@ -1,6 +1,8 @@
 import * as ValueParser from '../value-parser'
 import { addWhitespaceAroundMathOperators } from './math-operators'
 
+export const IS_IMAGE_SET = /(?:^| )(?:-webkit-)?image-set$/i
+
 export function decodeArbitraryValue(input: string): string {
   // There are definitely no functions in the input, so bail early
   if (input.indexOf('(') === -1) {
@@ -74,6 +76,15 @@ function recursivelyDecodeArbitraryValues(ast: ValueParser.ValueAstNode[]) {
         }
 
         node.value = convertUnderscoresToWhitespace(node.value)
+
+        if (IS_IMAGE_SET.test(node.value)) {
+          // Quoted URLs can share a token with a resolution or type() descriptor.
+          // Escape underscores only inside the URL before decoding the whole token.
+          for (let child of node.nodes) {
+            child.value = child.value.replace(/(["']).*\1/s, (url) => url.replace(/\\?_/g, '\\_'))
+          }
+        }
+
         recursivelyDecodeArbitraryValues(node.nodes)
         break
       }

@@ -21,6 +21,21 @@ describe('decoding arbitrary values', () => {
     )
   })
 
+  it('should preserve underscores in quoted URLs in image-set()', () => {
+    expect(decodeArbitraryValue(`image-set('hero_1x.png'_1x,_"hero_2x.png"_2x)`)).toBe(
+      `image-set('hero_1x.png' 1x, "hero_2x.png" 2x)`,
+    )
+    expect(decodeArbitraryValue(`center_image-set('hero_dark.avif'_type('image/avif')_1x)`)).toBe(
+      `center image-set('hero_dark.avif' type('image/avif') 1x)`,
+    )
+    expect(decodeArbitraryValue(`-webkit-image-set("a\\_b.png"_1x,url(c_d.png)_2x)`)).toBe(
+      `-webkit-image-set("a_b.png" 1x,url(c_d.png) 2x)`,
+    )
+    expect(decodeArbitraryValue('image-set("a_b\u2028c_d.png"_1x)')).toBe(
+      'image-set("a_b\u2028c_d.png" 1x)',
+    )
+  })
+
   it('should not replace underscores in the first argument of var()', () => {
     expect(decodeArbitraryValue('var(--spacing-1_5)')).toBe('var(--spacing-1_5)')
     expect(decodeArbitraryValue('var(--spacing-1_5,_1rem)')).toBe('var(--spacing-1_5, 1rem)')
