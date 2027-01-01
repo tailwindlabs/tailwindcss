@@ -14494,6 +14494,7 @@ test('from', async () => {
         'from-100%',
         'from-[50%]',
         'from-[50px]',
+        'from-[90deg]',
         'from-[length:var(--my-position)]',
         'from-[percentage:var(--my-position)]',
       ],
@@ -14754,6 +14755,10 @@ test('from', async () => {
       --tw-gradient-from-position: 50px;
     }
 
+    .from-\\[90deg\\] {
+      --tw-gradient-from-position: 90deg;
+    }
+
     .from-\\[length\\:var\\(--my-position\\)\\], .from-\\[percentage\\:var\\(--my-position\\)\\] {
       --tw-gradient-from-position: var(--my-position);
     }
@@ -14792,19 +14797,19 @@ test('from', async () => {
     }
 
     @property --tw-gradient-from-position {
-      syntax: "<length-percentage>";
+      syntax: "<length-percentage> | <angle>";
       inherits: false;
       initial-value: 0%;
     }
 
     @property --tw-gradient-via-position {
-      syntax: "<length-percentage>";
+      syntax: "<length-percentage> | <angle>";
       inherits: false;
       initial-value: 50%;
     }
 
     @property --tw-gradient-to-position {
-      syntax: "<length-percentage>";
+      syntax: "<length-percentage> | <angle>";
       inherits: false;
       initial-value: 100%;
     }
@@ -14840,6 +14845,7 @@ test('from', async () => {
       // --tw-gradient-from-position
       '-from-0%',
       '-from-5%',
+      'from-[90deg]/50',
       '-from-100%',
     ]),
   ).toEqual('')
@@ -14879,6 +14885,7 @@ test('via', async () => {
         'via-100%',
         'via-[50%]',
         'via-[50px]',
+        'via-[0.5turn]',
         'via-[length:var(--my-position)]',
         'via-[percentage:var(--my-position)]',
       ],
@@ -15151,6 +15158,10 @@ test('via', async () => {
       --tw-gradient-via-position: 100%;
     }
 
+    .via-\\[0\\.5turn\\] {
+      --tw-gradient-via-position: .5turn;
+    }
+
     .via-\\[50\\%\\] {
       --tw-gradient-via-position: 50%;
     }
@@ -15197,19 +15208,19 @@ test('via', async () => {
     }
 
     @property --tw-gradient-from-position {
-      syntax: "<length-percentage>";
+      syntax: "<length-percentage> | <angle>";
       inherits: false;
       initial-value: 0%;
     }
 
     @property --tw-gradient-via-position {
-      syntax: "<length-percentage>";
+      syntax: "<length-percentage> | <angle>";
       inherits: false;
       initial-value: 50%;
     }
 
     @property --tw-gradient-to-position {
-      syntax: "<length-percentage>";
+      syntax: "<length-percentage> | <angle>";
       inherits: false;
       initial-value: 100%;
     }
@@ -15243,6 +15254,7 @@ test('via', async () => {
       // --tw-gradient-via-position
       '-via-0%',
       '-via-5%',
+      'via-[0.5turn]/50',
       '-via-100%',
     ]),
   ).toEqual('')
@@ -15282,6 +15294,7 @@ test('to', async () => {
         'to-100%',
         'to-[50%]',
         'to-[50px]',
+        'to-[angle:var(--my-position)]',
         'to-[length:var(--my-position)]',
         'to-[percentage:var(--my-position)]',
       ],
@@ -15542,7 +15555,7 @@ test('to', async () => {
       --tw-gradient-to-position: 50px;
     }
 
-    .to-\\[length\\:var\\(--my-position\\)\\], .to-\\[percentage\\:var\\(--my-position\\)\\] {
+    .to-\\[angle\\:var\\(--my-position\\)\\], .to-\\[length\\:var\\(--my-position\\)\\], .to-\\[percentage\\:var\\(--my-position\\)\\] {
       --tw-gradient-to-position: var(--my-position);
     }
 
@@ -15580,19 +15593,19 @@ test('to', async () => {
     }
 
     @property --tw-gradient-from-position {
-      syntax: "<length-percentage>";
+      syntax: "<length-percentage> | <angle>";
       inherits: false;
       initial-value: 0%;
     }
 
     @property --tw-gradient-via-position {
-      syntax: "<length-percentage>";
+      syntax: "<length-percentage> | <angle>";
       inherits: false;
       initial-value: 50%;
     }
 
     @property --tw-gradient-to-position {
-      syntax: "<length-percentage>";
+      syntax: "<length-percentage> | <angle>";
       inherits: false;
       initial-value: 100%;
     }
@@ -15626,6 +15639,7 @@ test('to', async () => {
       // --tw-gradient-to-position
       '-to-0%',
       '-to-5%',
+      'to-[angle:var(--my-position)]/50',
       '-to-100%',
     ]),
   ).toEqual('')
