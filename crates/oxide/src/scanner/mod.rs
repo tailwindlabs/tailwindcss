@@ -72,6 +72,10 @@ pub struct Scanner {
     /// All directories, sub-directories, etc… we saw during source detection
     dirs: FxHashSet<PathBuf>,
 
+    /// The mtimes of all `dirs`. A directory's mtime changes when an entry is added, removed or
+    /// renamed in it, including ignored entries that affect the generated globs.
+    dir_mtimes: FxHashMap<PathBuf, Option<SystemTime>>,
+
     /// All generated globs, used for setting up watchers
     globs: Option<Vec<GlobEntry>>,
 
@@ -398,8 +402,8 @@ impl Scanner {
         // Fresh state
         self.files.clear();
         self.dirs.clear();
-        self.extensions.clear();
-        self.globs = None;
+        let previous_dir_mtimes = std::mem::take(&mut self.dir_mtimes);
+        let previous_extensions = std::mem::take(&mut self.extensions);
 
         // Cache canonicalized folders in case a file itself is not symlinked, but any of the parent
         // folders are symlinked.
@@ -407,7 +411,8 @@ impl Scanner {
 
         for entry in all_entries {
             match entry {
-                WalkEntry::Dir(path) => {
+                WalkEntry::Dir { path, mtime } => {
+                    self.dir_mtimes.insert(path.clone(), mtime);
                     self.dirs.insert(path);
                 }
                 WalkEntry::File {
@@ -490,6 +495,16 @@ impl Scanner {
                     }
                 }
             }
+        }
+
+        // Globs are derived from the sources, the extensions and the entries of the scanned
+        // directories, so the cached globs stay valid while none of those changed. Without an
+        // mtime we can't tell whether the entries of a directory changed.
+        if self.dir_mtimes != previous_dir_mtimes
+            || self.extensions != previous_extensions
+            || self.dir_mtimes.values().any(Option::is_none)
+        {
+            self.globs = None;
         }
 
         // Ensure `mtimes` don't include stale files
@@ -623,7 +638,10 @@ where
 
 #[derive(Debug)]
 enum WalkEntry {
-    Dir(PathBuf),
+    Dir {
+        path: PathBuf,
+        mtime: Option<SystemTime>,
+    },
     File {
         path: PathBuf,
         mtime: Option<SystemTime>,
@@ -638,11 +656,11 @@ impl From<ignore::DirEntry> for WalkEntry {
         let is_dir = entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
         let is_symlink = entry.path_is_symlink();
         let path = entry.into_path();
+        let mtime = path.metadata().ok().and_then(|m| m.modified().ok());
 
         if is_dir {
-            WalkEntry::Dir(path)
+            WalkEntry::Dir { path, mtime }
         } else {
-            let mtime = path.metadata().ok().and_then(|m| m.modified().ok());
             WalkEntry::File {
                 path,
                 mtime,
