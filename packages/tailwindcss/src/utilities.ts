@@ -393,7 +393,7 @@ export function createUtilities(theme: Theme) {
     supportsFractions?: boolean
     themeKeys?: ThemeKey[]
     defaultValue?: string | null
-    staticValues?: Record<string, AstNode[]>
+    staticValues?: Record<string, AstNode[] | (() => AstNode[])>
     handleBareValue?: (value: NamedUtilityValue) => string | null
     handleNegativeBareValue?: (value: NamedUtilityValue) => string | null
     handle: (value: string, dataType: string | null) => AstNode[] | undefined
@@ -462,7 +462,8 @@ export function createUtilities(theme: Theme) {
 
           if (value === null && !negative && desc.staticValues && !candidate.modifier) {
             let fallback = desc.staticValues[candidate.value.value]
-            if (fallback) return fallback.map(cloneAstNode)
+            if (fallback)
+              return typeof fallback === 'function' ? fallback() : fallback.map(cloneAstNode)
           }
         }
 
@@ -2608,7 +2609,9 @@ export function createUtilities(theme: Theme) {
     })
 
     functionalUtility('divide-x', {
-      defaultValue: theme.get(['--default-border-width']) ?? '1px',
+      get defaultValue() {
+        return theme.get(['--default-border-width']) ?? '1px'
+      },
       themeKeys: ['--divide-width', '--border-width'],
       handleBareValue: ({ value }) => {
         if (!isPositiveInteger(value)) return null
@@ -2629,7 +2632,9 @@ export function createUtilities(theme: Theme) {
     })
 
     functionalUtility('divide-y', {
-      defaultValue: theme.get(['--default-border-width']) ?? '1px',
+      get defaultValue() {
+        return theme.get(['--default-border-width']) ?? '1px'
+      },
       themeKeys: ['--divide-width', '--border-width'],
       handleBareValue: ({ value }) => {
         if (!isPositiveInteger(value)) return null
@@ -4801,47 +4806,37 @@ export function createUtilities(theme: Theme) {
   }
 
   {
-    let defaultTimingFunction = `var(--tw-ease, ${theme.resolve(null, ['--default-transition-timing-function']) ?? 'ease'})`
-    let defaultDuration = `var(--tw-duration, ${theme.resolve(null, ['--default-transition-duration']) ?? '0s'})`
+    let transitionDefaults = () => [
+      decl(
+        'transition-timing-function',
+        `var(--tw-ease, ${theme.resolve(null, ['--default-transition-timing-function']) ?? 'ease'})`,
+      ),
+      decl(
+        'transition-duration',
+        `var(--tw-duration, ${theme.resolve(null, ['--default-transition-duration']) ?? '0s'})`,
+      ),
+    ]
 
     functionalUtility('transition', {
       defaultValue:
         'color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to, opacity, box-shadow, transform, translate, scale, rotate, filter, -webkit-backdrop-filter, backdrop-filter, display, content-visibility, overlay, pointer-events',
       themeKeys: ['--transition-property'],
-      handle: (value) => [
-        decl('transition-property', value),
-        decl('transition-timing-function', defaultTimingFunction),
-        decl('transition-duration', defaultDuration),
-      ],
+      handle: (value) => [decl('transition-property', value), ...transitionDefaults()],
       staticValues: {
         none: [decl('transition-property', 'none')],
-        all: [
-          decl('transition-property', 'all'),
-          decl('transition-timing-function', defaultTimingFunction),
-          decl('transition-duration', defaultDuration),
-        ],
-        colors: [
+        all: () => [decl('transition-property', 'all'), ...transitionDefaults()],
+        colors: () => [
           decl(
             'transition-property',
             'color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to',
           ),
-          decl('transition-timing-function', defaultTimingFunction),
-          decl('transition-duration', defaultDuration),
+          ...transitionDefaults(),
         ],
-        opacity: [
-          decl('transition-property', 'opacity'),
-          decl('transition-timing-function', defaultTimingFunction),
-          decl('transition-duration', defaultDuration),
-        ],
-        shadow: [
-          decl('transition-property', 'box-shadow'),
-          decl('transition-timing-function', defaultTimingFunction),
-          decl('transition-duration', defaultDuration),
-        ],
-        transform: [
+        opacity: () => [decl('transition-property', 'opacity'), ...transitionDefaults()],
+        shadow: () => [decl('transition-property', 'box-shadow'), ...transitionDefaults()],
+        transform: () => [
           decl('transition-property', 'transform, translate, scale, rotate'),
-          decl('transition-timing-function', defaultTimingFunction),
-          decl('transition-duration', defaultDuration),
+          ...transitionDefaults(),
         ],
       },
     })
@@ -5854,8 +5849,8 @@ export function createUtilities(theme: Theme) {
 
     staticUtility('ring-inset', [boxShadowProperties, ['--tw-ring-inset', 'inset']])
 
-    let defaultRingColor = theme.get(['--default-ring-color']) ?? 'currentcolor'
     function ringShadowValue(value: string) {
+      let defaultRingColor = theme.get(['--default-ring-color']) ?? 'currentcolor'
       return `var(--tw-ring-inset, ) 0 0 0 calc(${value} + var(--tw-ring-offset-width)) var(--tw-ring-color, ${defaultRingColor})`
     }
     utilities.functional('ring', (candidate) => {
