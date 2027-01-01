@@ -584,16 +584,14 @@ export function objectToAst(rules: CssInJs | CssInJs[]): AstNode[] {
           continue
         }
 
-        // Convert camelCase to kebab-case:
-        // https://github.com/postcss/postcss-js/blob/b3db658b932b42f6ac14ca0b1d50f50c4569805b/parser.js#L30-L35
-        name = name.replace(/([A-Z])/g, '-$1').toLowerCase()
+        name = toPropertyName(name)
       }
 
       ast.push(decl(name, String(value)))
     } else if (Array.isArray(value)) {
       for (let item of value) {
         if (typeof item === 'string') {
-          ast.push(decl(name, item))
+          ast.push(decl(name.startsWith('--') ? name : toPropertyName(name), item))
         } else {
           ast.push(rule(name, objectToAst(item)))
         }
@@ -604,6 +602,12 @@ export function objectToAst(rules: CssInJs | CssInJs[]): AstNode[] {
   }
 
   return ast
+}
+
+// Convert camelCase to kebab-case:
+// https://github.com/postcss/postcss-js/blob/b3db658b932b42f6ac14ca0b1d50f50c4569805b/parser.js#L30-L35
+function toPropertyName(name: string) {
+  return name.replace(/([A-Z])/g, '-$1').toLowerCase()
 }
 
 function parseVariantValue(resolved: string | string[], nodes: AstNode[]): AstNode[] {
