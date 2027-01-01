@@ -1467,6 +1467,31 @@ test('important: `#app`', async () => {
   `)
 })
 
+test('important: `#app` with `source(…)`', async () => {
+  expect(
+    await run(
+      ['underline'],
+      css`
+        @tailwind utilities source(none);
+        @config "./config.js";
+      `,
+      {
+        loadModule: async (_id, base) => ({
+          path: '',
+          base,
+          module: { important: '#app' },
+        }),
+      },
+    ),
+  ).toMatchInlineSnapshot(`
+    "
+    #app .underline {
+      text-decoration-line: underline;
+    }
+    "
+  `)
+})
+
 test('important: true', async () => {
   expect(
     await run(
