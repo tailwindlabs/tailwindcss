@@ -6,7 +6,7 @@ import type { Source, SourceLocation } from './source-maps/source'
 import { Theme, ThemeOptions } from './theme'
 import { DefaultMap } from './utils/default-map'
 import { segment } from './utils/segment'
-import { extractUsedVariables } from './utils/variables'
+import { extractUsedVariables, hasVarFunction } from './utils/variables'
 import * as ValueParser from './value-parser'
 import { walk, WalkAction, type VisitContext } from './walk'
 
@@ -277,7 +277,7 @@ export function optimizeAst(
       }
 
       // Track used CSS variables
-      if (node.value.includes('var(')) {
+      if (hasVarFunction(node.value)) {
         // Declaring another variable does not count as usage. Instead, we mark
         // the relationship
         if (context.theme && node.property[0] === '-' && node.property[1] === '-') {

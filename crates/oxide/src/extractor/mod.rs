@@ -166,7 +166,10 @@ impl<'a> Extractor<'a> {
                 }
 
                 let slice_before = Span::new(span.start - 4, span.start - 1);
-                if !slice_before.slice(self.cursor.input).starts_with(b"var(") {
+                if !slice_before
+                    .slice(self.cursor.input)
+                    .eq_ignore_ascii_case(b"var(")
+                {
                     cursor.advance();
                     continue;
                 }

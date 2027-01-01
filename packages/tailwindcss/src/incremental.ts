@@ -3,6 +3,7 @@ import { atRule, CACHEABLE, decl, HOISTABLE_AT_RULES, optimizeAst, rule, type As
 import type { Candidate, Variant } from './candidate'
 import { CompileAstFlags, type DesignSystem } from './design-system'
 import { compare } from './utils/compare'
+import { hasVarFunction } from './utils/variables'
 import { walk } from './walk'
 
 // An incremental version of the utilities part of `build()`.
@@ -169,7 +170,7 @@ export function createIncrementalBuild(
       // Needs the `color-mix(…)` polyfill
       if (polyfills & Polyfills.ColorMix && child.value.includes('color-mix(')) return null
 
-      if (child.value.includes('var(')) designSystem.trackUsedVariables(child.value)
+      if (hasVarFunction(child.value)) designSystem.trackUsedVariables(child.value)
       declarations.push(child)
     }
 

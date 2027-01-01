@@ -218,6 +218,24 @@ test.each(
   }
 })
 
+test('theme variables referenced by mixed-case var() functions survive incremental builds', async () => {
+  let builds = await compilers(css`
+    @theme {
+      --Brand_Width: 12px;
+      --brand_width: 24px;
+      --size: VaR(--Brand_Width);
+    }
+    @tailwind utilities;
+  `)
+
+  expect(expectSameBuild(builds, ['flex'])).not.toContain('--size:')
+
+  let output = expectSameBuild(builds, ['flex', 'w-[VAR(--size)]'])
+  expect(output).toContain('--size: VaR(--Brand_Width);')
+  expect(output).toContain('--Brand_Width: 12px;')
+  expect(output).not.toContain('--brand_width:')
+})
+
 test('utilities added in later builds are merged into existing at-rules', async () => {
   let builds = await compilers(css`
     @theme {
