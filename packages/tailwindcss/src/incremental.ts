@@ -21,7 +21,8 @@ import { walk } from './walk'
 //    rules with the same selector are merged, the same way `handleNesting`
 //    merges them.
 // 3. Runs `optimizeAst` on the rest of the stylesheet, which is small compared
-//    to the utilities.
+//    to the utilities. Its output is reused when the new utilities don't
+//    change anything that it depends on.
 //
 // `toCss` caches the printed CSS of the cached nodes as well (see `CACHEABLE`).
 //
@@ -36,6 +37,9 @@ interface SortInfo {
   order: number[]
   count: number
   variants: bigint
+
+  // Filled in the first time the utility is emitted
+  cached: CachedUtility | null
 }
 
 interface CachedUtility {
@@ -50,6 +54,16 @@ interface CachedUtility {
   // The values of all `animation` declarations, `optimizeAst` uses these to
   // remove unused `@keyframes`.
   animations: string[]
+}
+
+// The optimized rest of the stylesheet, with the inputs that it depends on.
+interface CachedStylesheet {
+  usedVariableCount: number
+  atRoots: AstNode[]
+  animations: string[]
+  ast: AstNode[]
+  parent: AstNode[]
+  idx: number
 }
 
 // Placeholder for the utilities while we optimize the rest of the stylesheet.
@@ -74,6 +88,7 @@ export function createIncrementalBuild(
   let variantOrder: Map<Variant, number> | null = null
   let cache = new WeakMap<AstNode, CachedUtility>()
   let previous: AstNode[] | null = null
+  let stylesheet: CachedStylesheet | null = null
 
   function variantBits(candidate: Candidate) {
     let bits = 0n
@@ -183,7 +198,7 @@ export function createIncrementalBuild(
 
   return function build(candidates: Iterable<string>, force: boolean): AstNode[] | null {
     // Compile the new candidates
-    let added: Omit<SortInfo, 'variants'>[] = []
+    let added: Omit<SortInfo, 'variants' | 'cached'>[] = []
     for (let raw of candidates) {
       if (designSystem.invalidCandidates.has(raw)) continue
 
@@ -224,6 +239,7 @@ export function createIncrementalBuild(
     let infos: SortInfo[] = added.map((info) => ({
       ...info,
       variants: variantBits(info.candidate),
+      cached: null,
     }))
     infos.sort(compareSortInfo)
 
@@ -245,12 +261,15 @@ export function createIncrementalBuild(
     let atRoots: AstNode[] = []
     let animations = new Set<string>()
     let merged = new Set<AstNode[]>()
+    let seenAtProperties = new Set<string>()
     for (let info of sorted) {
-      let cached = getCachedUtility(info.node)
+      let cached = (info.cached ??= getCachedUtility(info.node))
       if (cached === null) return null
 
       for (let node of cached.nodes) mergeInto(utilities, node, merged, utilitiesAtRoot)
-      for (let node of cached.atRoots) atRoots.push(node)
+      for (let node of cached.atRoots) {
+        if (!repeatsAtProperties(node, seenAtProperties)) atRoots.push(node)
+      }
       for (let value of cached.animations) animations.add(value)
     }
 
@@ -267,21 +286,63 @@ export function createIncrementalBuild(
     // Optimize the rest of the stylesheet with a placeholder for the
     // utilities. The placeholder carries the `animation` declarations of the
     // utilities, so that `optimizeAst` can still remove unused `@keyframes`.
-    let placeholder = rule(PLACEHOLDER, [decl('--tw-placeholder', '1')])
-    for (let value of animations) placeholder.nodes.push(decl('animation', value))
-    utilitiesNode.nodes = [placeholder, ...atRoots]
+    let animationList = Array.from(animations)
+    let result: AstNode[]
+    let parent: AstNode[]
+    let siblings: AstNode[]
+    let idx: number
 
-    let result = optimizeAst(ast, designSystem, polyfills)
+    if (
+      stylesheet !== null &&
+      stylesheet.usedVariableCount === designSystem.theme.usedVariableCount &&
+      isSameList(stylesheet.atRoots, atRoots) &&
+      isSameList(stylesheet.animations, animationList)
+    ) {
+      // Copy the path to the placeholder, the rest is shared
+      result = []
+      parent = copyPath(stylesheet.ast, stylesheet.parent, result)!
+      siblings = stylesheet.parent
+      idx = stylesheet.idx
+    } else {
+      let placeholder = rule(PLACEHOLDER, [decl('--tw-placeholder', '1')])
+      for (let value of animationList) placeholder.nodes.push(decl('animation', value))
+      utilitiesNode.nodes = [placeholder, ...atRoots]
 
-    // Replace the placeholder with the utilities
-    let parent = findParentOfPlaceholder(result)
-    if (parent === null) return null
+      result = optimizeAst(ast, designSystem, polyfills)
 
-    let idx = parent.findIndex((node) => node.kind === 'rule' && node.selector === PLACEHOLDER)
+      // Replace the placeholder with the utilities
+      let found = findParentOfPlaceholder(result)
+      if (found === null) return null
+
+      parent = siblings = found
+      idx = parent.findIndex((node) => node.kind === 'rule' && node.selector === PLACEHOLDER)
+
+      // Most builds only run once, so we only start caching on a rebuild.
+      if (previous !== null) {
+        markCacheable(result)
+        stylesheet = {
+          usedVariableCount: designSystem.theme.usedVariableCount,
+          atRoots,
+          animations: animationList,
+          ast: result,
+          parent,
+          idx,
+        }
+        result = []
+        parent = copyPath(stylesheet.ast, stylesheet.parent, result)!
+      }
+    }
+
     let isRoot = parent === result
-    let nodes = parent.slice(0, idx)
-    for (let node of utilities) mergeInto(nodes, node, merged, isRoot)
-    for (let i = idx + 1; i < parent.length; i++) mergeInto(nodes, parent[i], merged, isRoot)
+    let nodes = siblings.slice(0, idx)
+
+    // The utilities are already merged with each other, so only the first one
+    // can merge with the node before it.
+    for (let i = 0; i < utilities.length; i++) {
+      if (i === 0 || isRoot !== utilitiesAtRoot) mergeInto(nodes, utilities[i], merged, isRoot)
+      else nodes.push(utilities[i])
+    }
+    for (let i = idx + 1; i < siblings.length; i++) mergeInto(nodes, siblings[i], merged, isRoot)
 
     // Don't spread the nodes into `splice(…)`, a large list overflows the call
     // stack.
@@ -367,7 +428,7 @@ function dedupeDeclarations(nodes: AstNode[]) {
 function markCacheable(nodes: AstNode[]) {
   for (let node of nodes) {
     if (node.kind === 'rule' || node.kind === 'at-rule') {
-      CACHEABLE.add(node)
+      CACHEABLE.set(node, { depth: -1, css: '' })
       markCacheable(node.nodes)
     }
   }
@@ -445,6 +506,52 @@ function findWrappingAtRules(ast: AstNode[], target: AstNode): [string, string][
 
   visit(ast, [])
   return found
+}
+
+// Whether `optimizeAst` would drop all of `node`, because it only contains
+// `@property` rules that were seen before.
+function repeatsAtProperties(node: AstNode, seen: Set<string>): boolean {
+  if (node.kind !== 'at-root') return false
+
+  let repeats = true
+  for (let child of node.nodes) {
+    if (child.kind !== 'at-rule' || child.name !== '@property') {
+      repeats = false
+    } else if (!seen.has(child.params)) {
+      seen.add(child.params)
+      repeats = false
+    }
+  }
+  return repeats
+}
+
+function isSameList<T>(a: T[], z: T[]): boolean {
+  if (a.length !== z.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== z[i]) return false
+  }
+  return true
+}
+
+// Fills `copy` with `nodes`, copying only the rules on the way to `target`.
+// Returns the empty list that replaces `target`.
+function copyPath(nodes: AstNode[], target: AstNode[], copy: AstNode[]): AstNode[] | null {
+  if (nodes === target) return copy
+
+  for (let i = 0; i < nodes.length; i++) {
+    let node = nodes[i]
+    if (node.kind !== 'rule' && node.kind !== 'at-rule') continue
+
+    let children: AstNode[] = []
+    let found = copyPath(node.nodes, target, children)
+    if (found === null) continue
+
+    for (let sibling of nodes) copy.push(sibling)
+    copy[i] = { ...node, nodes: children }
+    return found
+  }
+
+  return null
 }
 
 function findParentOfPlaceholder(nodes: AstNode[]): AstNode[] | null {

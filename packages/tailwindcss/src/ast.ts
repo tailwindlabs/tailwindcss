@@ -224,8 +224,7 @@ export function cssContext(
 // single utility (see `./incremental.ts`). `toCss` caches their printed CSS.
 //
 // These nodes must never be mutated once they are marked.
-export const CACHEABLE = new WeakSet<AstNode>()
-const PRINTED = new WeakMap<AstNode, { depth: number; css: string }>()
+export const CACHEABLE = new WeakMap<AstNode, { depth: number; css: string }>()
 
 // Optimize the AST for printing where all the special nodes that require custom
 // handling are handled such that the printing is a 1-to-1 transformation.
@@ -1807,13 +1806,15 @@ export function toCss(ast: AstNode[], track?: boolean) {
     // Nodes that are reused across builds print to the same CSS every time.
     // Source map tracking needs the positions of the current build, so we
     // can't use the cache in that case.
-    if (!track && CACHEABLE.has(node)) {
-      let cached = PRINTED.get(node)
-      if (cached !== undefined && cached.depth === depth) return cached.css
-
-      let css = print(node, depth)
-      PRINTED.set(node, { depth, css })
-      return css
+    if (!track && (node.kind === 'rule' || node.kind === 'at-rule')) {
+      let cached = CACHEABLE.get(node)
+      if (cached !== undefined) {
+        if (cached.depth !== depth) {
+          cached.css = print(node, depth)
+          cached.depth = depth
+        }
+        return cached.css
+      }
     }
 
     return print(node, depth)

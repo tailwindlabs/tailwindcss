@@ -304,3 +304,100 @@ test('builds with a very large number of utilities', async () => {
   let candidates = Array.from({ length: 150_000 }, (_, i) => `w-[${i}px]`)
   expect(incremental.build(candidates)).toContain('.w-\\[149999px\\] {')
 })
+
+test.each([undefined, 'input.css'])(
+  'rebuilds reuse the rest of the stylesheet until it changes (from: %s)',
+  async (from) => {
+    let builds = await compilers(
+      css`
+        @import 'tailwindcss/theme';
+        @theme {
+          --animate-wiggle: wiggle 1s infinite;
+          --animate-shake: shake 1s infinite;
+          @keyframes wiggle {
+            to {
+              rotate: 3deg;
+            }
+          }
+          @keyframes shake {
+            to {
+              rotate: 6deg;
+            }
+          }
+        }
+        .before {
+          color: red;
+        }
+        .w-\[2px\] {
+          color: blue;
+        }
+        @tailwind utilities;
+        .w-\[9px\] {
+          color: green;
+        }
+      `,
+      from,
+    )
+
+    let steps = [
+      'w-[5px]',
+      'w-[6px]',
+      'w-[7px]',
+      // Merges with the rules around the utilities
+      'w-[2px]',
+      'w-[9px]',
+      'w-[8px]',
+      // Uses a new theme variable
+      'bg-red-500',
+      'w-[10px]',
+      // Adds `@property` rules, then repeats them
+      'shadow-md',
+      'shadow-lg',
+      'w-[11px]',
+      // Uses `@keyframes`
+      'animate-[wiggle_1s]',
+      'animate-[wiggle_2s]',
+      'animate-shake',
+      'w-[12px]',
+      '--color-pink-500',
+      'w-[13px]',
+    ]
+
+    let used: string[] = []
+    let output = ''
+    for (let step of steps) {
+      used.push(step)
+      output = expectSameBuild(builds, used)
+    }
+
+    expect(output).toContain('@keyframes wiggle')
+    expect(output).toContain('@keyframes shake')
+    expect(output).toContain('--color-pink-500:')
+  },
+)
+
+test('rebuilds do not change the reused rules around the utilities', async () => {
+  let builds = await compilers(css`
+    @theme {
+      --breakpoint-sm: 40rem;
+    }
+    @media (width >= 40rem) {
+      .before {
+        color: red;
+      }
+    }
+    @tailwind utilities;
+  `)
+
+  // The utilities merge into the `@media` rule before them. `sm:block` sorts
+  // before the other utilities, so the output has the wrong order when an
+  // earlier build added utilities to the reused `@media` rule.
+  let used: string[] = []
+  let output = ''
+  for (let candidate of ['sm:flex', 'sm:underline', 'sm:block']) {
+    used.push(candidate)
+    output = expectSameBuild(builds, used)
+  }
+
+  expect(output.match(/@media/g)).toHaveLength(1)
+})
