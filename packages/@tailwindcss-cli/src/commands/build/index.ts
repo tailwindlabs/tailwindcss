@@ -8,7 +8,7 @@ import {
 } from '@tailwindcss/node'
 import { clearRequireCache } from '@tailwindcss/node/require-cache'
 import { Scanner, type ChangedContent } from '@tailwindcss/oxide'
-import { existsSync, type Stats } from 'node:fs'
+import { existsSync, readFileSync, type Stats } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Arg, Result } from '../../utils/args'
@@ -276,6 +276,21 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
   let fullRebuildPaths: string[] = inputFilePath ? [inputFilePath] : []
   let backupRebuildPaths = fullRebuildPaths
 
+  // Track the contents of the dependencies, to detect changes that the watchers
+  // and the scanner don't report. A write with the same contents is not a change,
+  // otherwise a JS config that writes a CSS file would cause an infinite loop.
+  let dependencyContents = new Map<string, string | null>()
+  if (inputFilePath) dependencyContents.set(inputFilePath, input)
+
+  function changedDependencies(files: string[]) {
+    return files.filter((file) => {
+      let contents = readDependency(file)
+      if (dependencyContents.get(file) === contents) return false
+      dependencyContents.set(file, contents)
+      return true
+    })
+  }
+
   async function createCompiler(css: string, I: Instrumentation) {
     DEBUG && I.start('Setup compiler')
     let compiler = await compile(css, {
@@ -283,6 +298,9 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
       base: inputBasePath,
       onDependency(path) {
         fullRebuildPaths.push(path)
+        if (args['--watch'] && !dependencyContents.has(path)) {
+          dependencyContents.set(path, readDependency(path))
+        }
       },
     })
 
@@ -340,6 +358,27 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
       eprintln(formatError(error)),
     )
 
+    async function setupWatchers() {
+      let directories = await watchDirectories(scanner)
+      let cleanup = await createWatchers(directories, eventBatches)
+
+      // `@parcel/watcher` can only watch folders recursively. For a JS config in
+      // the root of a monorepo that means every package and all `node_modules`,
+      // so poll the few dependencies outside of the watched folders instead.
+      let files = await unwatchedFiles(fullRebuildPaths, directories)
+      if (files.length <= 0) return cleanup
+
+      let cleanupPolling = createPollingWatcher(async () => {
+        let changed = changedDependencies(files)
+        if (changed.length > 0) void eventBatches.push(changed)
+      }, DEFAULT_POLL_INTERVAL_MS)
+
+      return async () => {
+        await cleanupPolling()
+        await cleanup()
+      }
+    }
+
     async function handleChanges(files: string[]) {
       try {
         // Ignore our own writes so they don't trigger another rebuild.
@@ -361,14 +400,8 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
 
         // Scan the entire `base` directory for full rebuilds.
         if (rebuildStrategy.kind === 'full') {
-          // Read the new `input`.
-          let input = args['--input']
-            ? args['--input'] === '-'
-              ? await drainStdin()
-              : await fs.readFile(args['--input'], 'utf-8')
-            : css`
-                @import 'tailwindcss';
-              `
+          // Read the new `input`. We can only read `stdin` once.
+          if (inputFilePath) input = await fs.readFile(inputFilePath, 'utf-8')
           clearRequireCache(resolvedFullRebuildPaths)
 
           // Track current rebuild paths in case something goes wrong when
@@ -394,10 +427,7 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
 
           // Setup new watchers
           DEBUG && I.start('Setup new watchers')
-          let newCleanupFunction = await createWatchers(
-            await watchDirectories(scanner),
-            eventBatches,
-          )
+          let newCleanupFunction = await setupWatchers()
           DEBUG && I.end('Setup new watchers')
 
           // Clear old watchers. Register the new generation *before* awaiting
@@ -493,7 +523,7 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
       }
     }
 
-    cleanupWatchers.push(await createWatchers(await watchDirectories(scanner), eventBatches))
+    cleanupWatchers.push(await setupWatchers())
 
     // Abort the watcher if `stdin` is closed to avoid zombie processes. You can
     // disable this behavior with `--watch=always`.
@@ -552,13 +582,8 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
       backupRebuildPaths = fullRebuildPaths.slice()
       fullRebuildPaths = inputFilePath ? [inputFilePath] : []
 
-      let input = args['--input']
-        ? args['--input'] === '-'
-          ? await drainStdin()
-          : await fs.readFile(args['--input'], 'utf-8')
-        : css`
-            @import 'tailwindcss';
-          `
+      // Read the new `input`. We can only read `stdin` once.
+      if (inputFilePath) input = await fs.readFile(inputFilePath, 'utf-8')
 
       ;[compiler, scanner] = await createCompiler(input, I)
       backupRebuildPaths = fullRebuildPaths.slice()
@@ -621,9 +646,9 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
         let candidates = scanner.scan()
         DEBUG && I.end('Scan for candidates')
 
-        let files = scanner.scannedFiles.filter(
-          (file) => file !== args['--output'] && file !== args['--map'],
-        )
+        let files = scanner.scannedFiles
+          .concat(changedDependencies(fullRebuildPaths))
+          .filter((file) => file !== args['--output'] && file !== args['--map'])
 
         if (files.length <= 0) return
 
@@ -935,6 +960,28 @@ async function watchDirectories(scanner: Scanner) {
   ).flat(1)
 
   return Array.from(new Set(directories))
+}
+
+// Files that are not in any of the given folders. A symlinked file only changes
+// in the folder of the real file.
+async function unwatchedFiles(files: string[], directories: string[]) {
+  let unwatched = new Set<string>()
+  for (let file of files) {
+    let realPath = await fs.realpath(file).catch(() => file)
+    if (realPath === file && directories.some((dir) => file.startsWith(`${dir}${path.sep}`))) {
+      continue
+    }
+    unwatched.add(file)
+  }
+  return Array.from(unwatched)
+}
+
+function readDependency(file: string) {
+  try {
+    return readFileSync(file, 'utf-8')
+  } catch {
+    return null
+  }
 }
 
 function dim(str: string) {
