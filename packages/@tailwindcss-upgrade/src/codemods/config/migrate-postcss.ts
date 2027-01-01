@@ -164,6 +164,16 @@ async function migratePostCSSJSConfig(configPath: string): Promise<{
   let didRemovePostCSSImport = false
 
   let content = await fs.readFile(configPath, 'utf-8')
+
+  // `@tailwindcss/postcss` has no `config` option, a config file is linked in the
+  // CSS file instead. Drop the option before going over the lines, because it can
+  // span multiple lines, e.g.:
+  // `tailwindcss: { config: './tailwind.config.js' }` → `tailwindcss: {}`
+  content = content.replace(
+    /(['"]?)tailwindcss\1:\s*\{\s*(['"]?)config\2:\s*(['"`])[^'"`]*\3\s*,?\s*\}/g,
+    '$1tailwindcss$1: {}',
+  )
+
   let lines = content.split('\n')
   let newLines: string[] = []
   for (let i = 0; i < lines.length; i++) {
@@ -221,7 +231,7 @@ async function migratePostCSSJsonConfig(json: any): Promise<{
   didRemovePostCSSImport: boolean
 } | null> {
   function isTailwindCSSPlugin(plugin: string, options: any) {
-    return plugin === 'tailwindcss' && isEmptyObject(options)
+    return plugin === 'tailwindcss' && (isEmptyObject(options) || hasOnlyConfigPath(options))
   }
   function isPostCSSImportPlugin(plugin: string, options: any) {
     return plugin === 'postcss-import' && isEmptyObject(options)
@@ -247,7 +257,9 @@ async function migratePostCSSJsonConfig(json: any): Promise<{
 
     if (isTailwindCSSPlugin(plugin, options)) {
       didAddPostcssClient = true
-      newPlugins.push(['@tailwindcss/postcss', options])
+      // `@tailwindcss/postcss` has no `config` option, a config file is linked in
+      // the CSS file instead.
+      newPlugins.push(['@tailwindcss/postcss', {}])
     } else if (isAutoprefixerPlugin(plugin, options)) {
       didRemoveAutoprefixer = true
     } else if (isPostCSSImportPlugin(plugin, options)) {
@@ -344,4 +356,9 @@ async function isSimplePostCSSConfig(configPath: string): Promise<boolean> {
 
 function isEmptyObject(obj: any) {
   return typeof obj === 'object' && obj !== null && Object.keys(obj).length === 0
+}
+
+// E.g.: `{ "config": "./tailwind.config.js" }`
+function hasOnlyConfigPath(options: any) {
+  return typeof options?.config === 'string' && Object.keys(options).length === 1
 }
