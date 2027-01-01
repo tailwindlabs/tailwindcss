@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Prevent `SOURCEMAP_BROKEN` warnings in `@tailwindcss/vite` dev servers with Vite's experimental `bundledDev` mode enabled ([#20816](https://github.com/tailwindlabs/tailwindcss/pull/20816))
 - Improve performance of parsing candidates ([#20900](https://github.com/tailwindlabs/tailwindcss/pull/20900))
 - Improve the performance of rebuilds by reusing the optimized CSS outside of the utilities ([#20901](https://github.com/tailwindlabs/tailwindcss/pull/20901))
+- Don't emit duplicate vendor-prefixed declarations when optimizing CSS (e.g. `-webkit-mask-image` for `mask-t-from-50%` or `-webkit-text-decoration-color` for `decoration-red-500`) ([#20902](https://github.com/tailwindlabs/tailwindcss/pull/20902))
 
 ## [4.3.5] - 2026-11-06
 
