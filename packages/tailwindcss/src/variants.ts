@@ -1231,8 +1231,8 @@ export function createVariants(theme: Theme): Variants {
   staticVariant('portrait', ['@media (orientation: portrait)'])
   staticVariant('landscape', ['@media (orientation: landscape)'])
 
-  staticVariant('ltr', ['&:where(:dir(ltr), [dir="ltr"], [dir="ltr"] *)'])
-  staticVariant('rtl', ['&:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *)'])
+  staticVariant('ltr', ['&:where(:dir(ltr), [dir="ltr"], [dir="ltr"] *):not(:where(:dir(rtl)))'])
+  staticVariant('rtl', ['&:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *):not(:where(:dir(ltr)))'])
 
   staticVariant('dark', ['@media (prefers-color-scheme: dark)'])
 

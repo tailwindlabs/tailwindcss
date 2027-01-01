@@ -864,7 +864,7 @@ test('peer-*', async () => {
 test('ltr', async () => {
   expect(await run(['ltr:flex'])).toMatchInlineSnapshot(`
     "
-    .ltr\\:flex:where(:dir(ltr), [dir="ltr"], [dir="ltr"] *) {
+    .ltr\\:flex:where(:dir(ltr), [dir="ltr"], [dir="ltr"] *):not(:where(:dir(rtl))) {
       display: flex;
     }
     "
@@ -875,7 +875,7 @@ test('ltr', async () => {
 test('rtl', async () => {
   expect(await run(['rtl:flex'])).toMatchInlineSnapshot(`
     "
-    .rtl\\:flex:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *) {
+    .rtl\\:flex:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *):not(:where(:dir(ltr))) {
       display: flex;
     }
     "
@@ -1871,7 +1871,7 @@ test('not', async () => {
       }
     }
 
-    .not-ltr\\:flex:not(:where(:dir(ltr), [dir="ltr"], [dir="ltr"] *)), .not-rtl\\:flex:not(:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *)) {
+    .not-ltr\\:flex:not(:where(:dir(ltr), [dir="ltr"], [dir="ltr"] *):not(:where(:dir(rtl)))), .not-rtl\\:flex:not(:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *):not(:where(:dir(ltr)))) {
       display: flex;
     }
 
@@ -2901,7 +2901,7 @@ test('variant order', async () => {
       }
     }
 
-    .ltr\\:flex:where(:dir(ltr), [dir="ltr"], [dir="ltr"] *), .rtl\\:flex:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *) {
+    .ltr\\:flex:where(:dir(ltr), [dir="ltr"], [dir="ltr"] *):not(:where(:dir(rtl))), .rtl\\:flex:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *):not(:where(:dir(ltr))) {
       display: flex;
     }
 

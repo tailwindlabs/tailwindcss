@@ -3925,7 +3925,7 @@ describe('plugins', () => {
     ).toMatchInlineSnapshot(`
       "
       @layer utilities {
-        .rtl\\:flex:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *), .dark\\:flex:is([data-theme="dark"] *) {
+        .rtl\\:flex:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *):not(:where(:dir(ltr))), .dark\\:flex:is([data-theme="dark"] *) {
           display: flex;
         }
 
@@ -5169,7 +5169,7 @@ describe('@custom-variant', () => {
     ).toMatchInlineSnapshot(`
       "
       @layer utilities {
-        .rtl\\:flex:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *), .dark\\:flex:is([data-theme="dark"] *) {
+        .rtl\\:flex:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *):not(:where(:dir(ltr))), .dark\\:flex:is([data-theme="dark"] *) {
           display: flex;
         }
 

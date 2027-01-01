@@ -2424,6 +2424,27 @@ for (let kind of ['group', 'peer']) {
   })
 }
 
+test('ltr and rtl variants respect nested text directions', async ({ page }) => {
+  await render(
+    page,
+    html`
+      <div dir="rtl">
+        <div dir="ltr">
+          <button class="rtl:hidden">Next</button>
+          <button class="ltr:hidden">Previous</button>
+          <div dir="auto">
+            التالي
+            <button class="rtl:hidden">Forward</button>
+            <button class="ltr:hidden">Back</button>
+          </div>
+        </div>
+      </div>
+    `,
+  )
+
+  expect(await page.locator('button:visible').allTextContents()).toEqual(['Next', 'Back'])
+})
+
 test('group-* variants do not change specificity', async ({ page }) => {
   let { getPropertyValue } = await render(
     page,
