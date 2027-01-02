@@ -18,6 +18,10 @@ test.each([
 
   ['rounded', 'rounded-sm'],
   ['rounded-sm', 'rounded-xs'],
+  ['rounded-t-sm', 'rounded-t-xs'],
+  ['rounded-tl-sm', 'rounded-tl-xs'],
+  ['rounded-ss-sm', 'rounded-ss-xs'],
+  ['hover:rounded-b-sm!', 'hover:rounded-b-xs!'],
 
   ['blur', 'blur-sm'],
   ['blur-sm', 'blur-xs'],
@@ -42,4 +46,25 @@ test.each([
   })
 
   expect(await migrateLegacyClasses(designSystem, {}, candidate)).toEqual(result)
+})
+
+test.each(['rounded-t', 'rounded-tl', 'rounded-t-md', 'rounded-t-xs'])(
+  '%s stays unchanged',
+  async (candidate) => {
+    let designSystem = await __unstable__loadDesignSystem('@import "tailwindcss";', {
+      base: __dirname,
+    })
+
+    expect(await migrateLegacyClasses(designSystem, {}, candidate)).toEqual(candidate)
+  },
+)
+
+test('does not migrate side radii when `--radius-sm` has a custom value', async () => {
+  let designSystem = await __unstable__loadDesignSystem(
+    '@import "tailwindcss"; @theme { --radius-sm: 3px; }',
+    { base: __dirname },
+  )
+
+  expect(await migrateLegacyClasses(designSystem, {}, 'rounded-sm')).toEqual('rounded-sm')
+  expect(await migrateLegacyClasses(designSystem, {}, 'rounded-t-sm')).toEqual('rounded-t-sm')
 })

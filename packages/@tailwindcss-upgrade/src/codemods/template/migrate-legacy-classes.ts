@@ -11,6 +11,11 @@ import { baseCandidate } from './candidates'
 const __filename = url.fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
+// The side and corner `rounded-*` utilities use the same `--radius-*` scale as
+// `rounded-*`, so `rounded-t-sm` changed from 0.125rem to 0.25rem as well.
+// Their bare forms (`rounded-t`) are 0.25rem in both versions.
+const ROUNDED_SIDES = ['s', 'e', 't', 'r', 'b', 'l', 'ss', 'se', 'ee', 'es', 'tl', 'tr', 'br', 'bl']
+
 const LEGACY_CLASS_MAP = new Map([
   ['shadow', 'shadow-sm'],
   ['shadow-sm', 'shadow-xs'],
@@ -25,6 +30,7 @@ const LEGACY_CLASS_MAP = new Map([
 
   ['rounded', 'rounded-sm'],
   ['rounded-sm', 'rounded-xs'],
+  ...ROUNDED_SIDES.map((side) => [`rounded-${side}-sm`, `rounded-${side}-xs`] as const),
 
   ['blur', 'blur-sm'],
   ['blur-sm', 'blur-xs'],
@@ -50,6 +56,10 @@ const THEME_KEYS = new Map([
   ['rounded', '--radius'],
   ['rounded-sm', '--radius-sm'],
   ['rounded-xs', '--radius-xs'],
+  ...ROUNDED_SIDES.flatMap((side) => [
+    [`rounded-${side}-sm`, '--radius-sm'] as const,
+    [`rounded-${side}-xs`, '--radius-xs'] as const,
+  ]),
 
   ['blur', '--blur'],
   ['blur-sm', '--blur-sm'],
