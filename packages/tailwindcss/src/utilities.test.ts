@@ -27096,6 +27096,15 @@ test('text-shadow', async () => {
   ).toEqual('')
 })
 
+test.each(['contrast-color(red)', 'device-cmyk(0_1_1_0)'])(
+  'recognizes %s as a shadow color',
+  async (value) => {
+    let compiler = await compile('@tailwind utilities;')
+    let css = compiler.build(['shadow-[' + value + ']'])
+    expect(css).toContain('--tw-shadow-color: ' + value.replaceAll('_', ' ') + ';')
+  },
+)
+
 test('shadow', async () => {
   expect(
     await run(
