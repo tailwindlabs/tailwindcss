@@ -1149,6 +1149,21 @@ describe.each(['Unix', 'Windows'])('Line endings: %s', (lineEndings) => {
       ])
     })
 
+    it('should parse an at-rule without whitespace before a string', () => {
+      expect(
+        parse(`@charset"UTF-8";@import"./foo.css";@import'./bar.css' layer(bar);.a{color:red}`),
+      ).toEqual([
+        { kind: 'at-rule', name: '@charset', params: '"UTF-8"', nodes: [] },
+        { kind: 'at-rule', name: '@import', params: '"./foo.css"', nodes: [] },
+        { kind: 'at-rule', name: '@import', params: "'./bar.css' layer(bar)", nodes: [] },
+        {
+          kind: 'rule',
+          selector: '.a',
+          nodes: [{ kind: 'declaration', property: 'color', value: 'red', important: false }],
+        },
+      ])
+    })
+
     it('should parse an at-rule without a block or semicolon', () => {
       expect(
         parse(`
