@@ -25,6 +25,23 @@
 
 For full documentation, visit [tailwindcss.com](https://tailwindcss.com).
 
+### Table borders in Safari
+
+If translucent table borders appear darker in Safari with the Preflight
+default of `border-collapse: collapse`, you can use the separate border model
+for the affected table. Set the spacing to zero if you want adjacent cells
+to touch.
+
+```css
+.separate-borders {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+```
+
+Apply the class to the table. With separate borders, apply borders on one
+side of each shared edge to avoid drawing both cell borders.
+
 ## Community
 
 For help, discussion about best practices, or feature ideas:
