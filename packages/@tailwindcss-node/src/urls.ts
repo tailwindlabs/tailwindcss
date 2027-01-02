@@ -20,7 +20,7 @@ const externalRE = /^([a-z]+:)?\/\//
 const functionCallRE = /^[A-Z_][.\w-]*\(/i
 
 const imageCandidateRE =
-  /(?:^|\s)(?<url>[\w-]+\([^)]*\)|"[^"]*"|'[^']*'|[^,]\S*[^,])\s*(?:\s(?<descriptor>\w[^,]+))?(?:,|$)/g
+  /(?:^|\s|(?<=,))(?<url>[\w-]+\([^)]*\)|"[^"]*"|'[^']*'|[^,]\S*[^,])\s*(?:\s(?<descriptor>\w[^,]+))?(?:,|$)/g
 const nonEscapedDoubleQuoteRE = /(?<!\\)"/g
 const escapedSpaceCharactersRE = /(?: |\\t|\\n|\\f|\\r)+/g
 

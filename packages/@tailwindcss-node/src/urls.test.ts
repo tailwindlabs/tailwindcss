@@ -200,6 +200,28 @@ test('URL rebasing preserves queries and fragments', async () => {
   `)
 })
 
+test('image sets without a space after the comma are rewritten', async () => {
+  let result = await rewriteUrls({
+    root: '/root',
+    base: '/root/foo/bar',
+    // prettier-ignore
+    css: css`
+      .foo {
+        background: image-set('image1.jpg' 1x,'image2.jpg' 2x);
+        background: image-set(url('image1.avif') type('image/avif'),url('image2.jpg') type('image/jpeg'));
+      }
+    `,
+  })
+
+  expect(result).toMatchInlineSnapshot(`
+    ".foo {
+      background: image-set(url('./foo/bar/image1.jpg') 1x, url('./foo/bar/image2.jpg') 2x);
+      background: image-set(url('./foo/bar/image1.avif') type('image/avif'), url('./foo/bar/image2.jpg') type('image/jpeg'));
+    }
+    "
+  `)
+})
+
 test('cross-drive URLs preserve absolute path and avoid climbing across drives', async () => {
   let result = await rewriteUrls({
     root: 'C:/Users/app/entry',
