@@ -210,6 +210,7 @@ async function run() {
 
           await migrateStylesheet(sheet, {
             newPrefix: config?.newPrefix ?? null,
+            usesPreflight: config?.usesPreflight ?? true,
             designSystem: config?.designSystem ?? (await sheet.designSystem()),
             userConfig: config?.userConfig ?? null,
             configFilePath: config?.configFilePath ?? null,

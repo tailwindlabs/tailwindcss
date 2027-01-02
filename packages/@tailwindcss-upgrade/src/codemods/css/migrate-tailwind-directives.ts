@@ -2,7 +2,10 @@ import { AtRule, type ChildNode, type Plugin, type Root } from 'postcss'
 
 const DEFAULT_LAYER_ORDER = ['theme', 'base', 'components', 'utilities']
 
-export function migrateTailwindDirectives(options: { newPrefix: string | null }): Plugin {
+export function migrateTailwindDirectives(options: {
+  newPrefix: string | null
+  usesPreflight: boolean
+}): Plugin {
   let prefixParams = options.newPrefix ? ` prefix(${options.newPrefix})` : ''
 
   function migrate(root: Root) {
@@ -18,6 +21,20 @@ export function migrateTailwindDirectives(options: { newPrefix: string | null })
     let layerOrder: string[] = []
 
     root.walkAtRules((node) => {
+      // The legacy `@import "tailwindcss/tailwind.css"` includes Preflight, so
+      // it has to be split up when Preflight is disabled.
+      if (
+        !options.usesPreflight &&
+        node.name === 'import' &&
+        node.params.match(/^["']tailwindcss\/tailwind\.css["']$/)
+      ) {
+        layerOrder.push('base', 'utilities')
+        orderedNodes.push(node)
+        baseNode = node
+        utilitiesNode = node
+        return
+      }
+
       // Migrate legacy `@import "tailwindcss/tailwind.css"`
       if (node.name === 'import' && node.params.match(/^["']tailwindcss\/tailwind\.css["']$/)) {
         node.params = node.params.replace('tailwindcss/tailwind.css', 'tailwindcss')
@@ -68,8 +85,24 @@ export function migrateTailwindDirectives(options: { newPrefix: string | null })
       }
     })
 
+    // Insert individual imports without Preflight if it was disabled in v3
+    if (baseNode !== null && !options.usesPreflight) {
+      let target = findTargetNode(orderedNodes)
+      target.before(
+        new AtRule({ name: 'import', params: `'tailwindcss/theme' layer(theme)${prefixParams}` }),
+      )
+      if (utilitiesNode !== null) {
+        target.before(
+          new AtRule({ name: 'import', params: "'tailwindcss/utilities' layer(utilities)" }),
+        )
+      }
+
+      baseNode?.remove()
+      utilitiesNode?.remove()
+    }
+
     // Insert default import if all directives are present
-    if (baseNode !== null && utilitiesNode !== null) {
+    else if (baseNode !== null && utilitiesNode !== null) {
       if (!defaultImportNode) {
         findTargetNode(orderedNodes).before(
           new AtRule({ name: 'import', params: `'tailwindcss'${prefixParams}` }),
@@ -117,6 +150,13 @@ export function migrateTailwindDirectives(options: { newPrefix: string | null })
           return layerOrder.indexOf(a) - layerOrder.indexOf(z)
         })
         root.prepend({ name: 'layer', params: newLayerOrder.join(', ') })
+      }
+
+      // Without Preflight, nothing declares the `base` layer before the
+      // `utilities` layer. Custom `@layer base` styles would then override the
+      // utilities.
+      else if (baseNode !== null && !options.usesPreflight) {
+        root.prepend({ name: 'layer', params: DEFAULT_LAYER_ORDER.join(', ') })
       }
     }
   }

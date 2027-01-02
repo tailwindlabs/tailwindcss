@@ -7,9 +7,12 @@ import { sortBuckets } from './sort-buckets'
 
 const css = dedent
 
-function migrate(input: string, options: { newPrefix: string | null } = { newPrefix: null }) {
+function migrate(
+  input: string,
+  options: { newPrefix?: string | null; usesPreflight?: boolean } = {},
+) {
   return postcss()
-    .use(migrateTailwindDirectives(options))
+    .use(migrateTailwindDirectives({ newPrefix: null, usesPreflight: true, ...options }))
     .use(sortBuckets())
     .use(formatNodes())
     .process(input, { from: expect.getState().testPath })
@@ -416,5 +419,84 @@ it('should replace `@responsive` with its children', async () => {
     ".foo {
       color: red;
     }"
+  `)
+})
+
+it('should not import Preflight when it is disabled', async () => {
+  expect(
+    await migrate(
+      css`
+        @tailwind base;
+        @tailwind components;
+        @tailwind utilities;
+      `,
+      { usesPreflight: false },
+    ),
+  ).toEqual(css`
+    @layer theme, base, components, utilities;
+    @import 'tailwindcss/theme' layer(theme);
+    @import 'tailwindcss/utilities' layer(utilities);
+  `)
+})
+
+it('should not import Preflight when it is disabled, with a prefix', async () => {
+  expect(
+    await migrate(
+      css`
+        @import 'tailwindcss/base';
+        @import 'tailwindcss/components';
+        @import 'tailwindcss/utilities';
+      `,
+      { newPrefix: 'tw', usesPreflight: false },
+    ),
+  ).toEqual(css`
+    @layer theme, base, components, utilities;
+    @import 'tailwindcss/theme' layer(theme) prefix(tw);
+    @import 'tailwindcss/utilities' layer(utilities);
+  `)
+})
+
+it('should not import Preflight when it is disabled and there are only `base` styles', async () => {
+  expect(
+    await migrate(
+      css`
+        @tailwind base;
+      `,
+      { usesPreflight: false },
+    ),
+  ).toEqual(css`
+    @layer theme, base, components, utilities;
+    @import 'tailwindcss/theme' layer(theme);
+  `)
+})
+
+it('should keep a custom layer order when Preflight is disabled', async () => {
+  expect(
+    await migrate(
+      css`
+        @tailwind utilities;
+        @tailwind base;
+      `,
+      { usesPreflight: false },
+    ),
+  ).toEqual(css`
+    @layer theme, components, utilities, base;
+    @import 'tailwindcss/theme' layer(theme);
+    @import 'tailwindcss/utilities' layer(utilities);
+  `)
+})
+
+it('should split up the tailwind.css import when Preflight is disabled', async () => {
+  expect(
+    await migrate(
+      css`
+        @import 'tailwindcss/tailwind.css';
+      `,
+      { usesPreflight: false },
+    ),
+  ).toEqual(css`
+    @layer theme, base, components, utilities;
+    @import 'tailwindcss/theme' layer(theme);
+    @import 'tailwindcss/utilities' layer(utilities);
   `)
 })

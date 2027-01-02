@@ -16,6 +16,7 @@ import { migrateVariantsDirective } from './migrate-variants-directive'
 
 export interface MigrateOptions {
   newPrefix: string | null
+  usesPreflight: boolean
   designSystem: DesignSystem | null
   userConfig: Config | null
   configFilePath: string | null

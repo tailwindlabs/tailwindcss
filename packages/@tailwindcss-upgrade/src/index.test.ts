@@ -22,6 +22,7 @@ let config = {
   designSystem,
   userConfig: {},
   newPrefix: null,
+  usesPreflight: true,
   configFilePath: path.resolve(__dirname, './tailwind.config.js'),
   jsConfigMigration: null,
 }
