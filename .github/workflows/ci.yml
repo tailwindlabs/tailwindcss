@@ -106,8 +106,10 @@ jobs:
       - name: Test
         run: pnpm run test
 
+      # Don't use `npx` here: as of npm 11.21, it can't run the `.cmd` files that
+      # pnpm writes to `node_modules/.bin` on Windows.
       - name: Install Playwright Browsers
-        run: npx playwright install --with-deps
+        run: pnpm exec playwright install --with-deps
 
       - name: Run Playwright tests
         run: npm run test:ui
