@@ -61,6 +61,24 @@ it('should migrate `@screen` with a built-in breakpoint', async () => {
   `)
 })
 
+it('should keep the rest of the media query', async () => {
+  expect(
+    await migrate(css`
+      @media screen(md) and (orientation: landscape) {
+        .foo {
+          color: red;
+        }
+      }
+    `),
+  ).toMatchInlineSnapshot(`
+    "@media (width >= theme(--breakpoint-md)) and (orientation: landscape) {
+      .foo {
+        color: red;
+      }
+    }"
+  `)
+})
+
 it('should migrate a custom min-width screen (string)', async () => {
   expect(
     await migrate(
