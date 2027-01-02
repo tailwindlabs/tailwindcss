@@ -24,6 +24,7 @@ export async function prepareConfig(
   configFilePath: string
 
   newPrefix: string | null
+  usesPreflight: boolean
 }> {
   try {
     if (configFilePath === null) {
@@ -44,7 +45,7 @@ export async function prepareConfig(
       relative = './' + relative
     }
 
-    let userConfig = await createResolvedUserConfig(configFilePath)
+    let { userConfig, usesPreflight } = await loadUserConfig(configFilePath)
 
     let newPrefix = userConfig.prefix ? migratePrefixValue(userConfig.prefix) : null
     let input = css`
@@ -62,6 +63,7 @@ export async function prepareConfig(
       sources: compiler.sources,
       userConfig,
       newPrefix,
+      usesPreflight,
       configFilePath,
     }
   } catch (e: any) {
@@ -70,7 +72,9 @@ export async function prepareConfig(
   }
 }
 
-async function createResolvedUserConfig(fullConfigPath: string): Promise<Config> {
+async function loadUserConfig(
+  fullConfigPath: string,
+): Promise<{ userConfig: Config; usesPreflight: boolean }> {
   let [noopDesignSystem, unresolvedUserConfig] = await Promise.all([
     __unstable__loadDesignSystem(
       css`
@@ -81,14 +85,28 @@ async function createResolvedUserConfig(fullConfigPath: string): Promise<Config>
     loadModule(fullConfigPath, __dirname, () => {}).then((result) => result.module) as Config,
   ])
 
-  return resolveConfig(noopDesignSystem, [
+  let { resolvedConfig } = resolveConfig(noopDesignSystem, [
     {
       base: dirname(fullConfigPath),
       config: unresolvedUserConfig,
       reference: false,
       src: undefined,
     },
-  ]).resolvedConfig as any
+  ])
+
+  return {
+    userConfig: resolvedConfig as any,
+    usesPreflight: isPreflightEnabled(unresolvedUserConfig),
+  }
+}
+
+// In v3, Preflight could be disabled with `corePlugins: { preflight: false }`,
+// or by leaving it out of a `corePlugins: ['margin', 'padding']` list.
+function isPreflightEnabled(config: Config & { corePlugins?: unknown }): boolean {
+  let corePlugins = config.corePlugins
+  if (Array.isArray(corePlugins)) return corePlugins.includes('preflight')
+  if (typeof corePlugins !== 'object' || corePlugins === null) return true
+  return (corePlugins as Record<string, unknown>).preflight !== false
 }
 
 const DEFAULT_CONFIG_FILES = [

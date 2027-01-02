@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe } from 'vitest'
-import { css, html, json, test, ts, txt } from '../utils'
+import { css, html, js, json, test, ts, txt } from '../utils'
 
 test(
   `upgrade JS config files with flat theme values, darkMode, and content fields`,
@@ -319,6 +319,63 @@ test(
     `)
 
     expect((await fs.dumpFiles('tailwind.config.ts')).trim()).toBe('')
+  },
+)
+
+test(
+  'keeps Preflight disabled when the JS config disables it with `corePlugins`',
+  {
+    fs: {
+      'package.json': json`
+        {
+          "dependencies": {
+            "tailwindcss": "^3",
+            "@tailwindcss/upgrade": "workspace:^"
+          }
+        }
+      `,
+      'tailwind.config.js': js`
+        module.exports = {
+          content: ['./src/**/*.html'],
+          corePlugins: { preflight: false },
+        }
+      `,
+      'src/index.html': html`
+        <h1 class="!mt-4">Hello</h1>
+      `,
+      'src/input.css': css`
+        @tailwind base;
+        @tailwind components;
+        @tailwind utilities;
+
+        @layer base {
+          h1 {
+            margin-top: 2rem;
+          }
+        }
+      `,
+    },
+  },
+  async ({ exec, fs, expect }) => {
+    await exec('pnpm exec upgrade')
+
+    expect(await fs.dumpFiles('./src/**/*.{css,html}')).toMatchInlineSnapshot(`
+      "
+      --- ./src/index.html ---
+      <h1 class="mt-4!">Hello</h1>
+
+      --- ./src/input.css ---
+      @layer theme, base, components, utilities;
+      @import 'tailwindcss/theme' layer(theme);
+      @import 'tailwindcss/utilities' layer(utilities);
+
+      @layer base {
+        h1 {
+          margin-top: 2rem;
+        }
+      }
+      "
+    `)
   },
 )
 
