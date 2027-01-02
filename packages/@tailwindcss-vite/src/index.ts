@@ -653,7 +653,7 @@ class Root {
       if (mtime === null) return true
       try {
         let stat = await fs.stat(path)
-        if (stat.mtimeMs > mtime) {
+        if (stat.mtimeMs !== mtime) {
           return true
         }
       } catch {
