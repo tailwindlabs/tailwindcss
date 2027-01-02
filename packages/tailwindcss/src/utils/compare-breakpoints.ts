@@ -10,14 +10,14 @@ export function compareBreakpoints(a: string, z: string, direction: 'asc' | 'des
   let aBucket =
     aIsCssFunction === -1
       ? // No CSS function found, bucket by unit instead
-        a.replace(/[\d.]+/g, '')
+        a.replace(/^[+-]?[\d.]+/, '')
       : // CSS function found, bucket by function name
         a.slice(0, aIsCssFunction)
 
   let zBucket =
     zIsCssFunction === -1
       ? // No CSS function found, bucket by unit
-        z.replace(/[\d.]+/g, '')
+        z.replace(/^[+-]?[\d.]+/, '')
       : // CSS function found, bucket by function name
         z.slice(0, zIsCssFunction)
 
