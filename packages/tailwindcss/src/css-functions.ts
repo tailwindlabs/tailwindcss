@@ -5,11 +5,16 @@ import { withAlpha } from './utilities'
 import { dimensions } from './utils/dimensions'
 import { segment } from './utils/segment'
 import * as ValueParser from './value-parser'
-import { walk, WalkAction } from './walk'
+import { walk } from './walk'
+
+type FunctionResult = {
+  value: string
+  dependency: string | null
+}
 
 const CSS_FUNCTIONS: Record<
   string,
-  (designSystem: DesignSystem, source: AstNode, ...args: string[]) => string
+  (designSystem: DesignSystem, source: AstNode, ...args: string[]) => FunctionResult
 > = {
   '--alpha': alpha,
   '--spacing': spacing,
@@ -17,12 +22,21 @@ const CSS_FUNCTIONS: Record<
   theme: legacyTheme,
 }
 
+function normalizeThemeDependency(path: string): string | null {
+  let lastSlash = path.lastIndexOf('/')
+  if (lastSlash !== -1) {
+    path = path.slice(0, lastSlash)
+  }
+  path = path.trim()
+  return path || null
+}
+
 function alpha(
   _designSystem: DesignSystem,
   _source: AstNode,
   value: string,
   ...rest: string[]
-): string {
+): FunctionResult {
   let [color, alpha] = segment(value, '/').map((v) => v.trim())
 
   if (!color || !alpha) {
@@ -37,7 +51,7 @@ function alpha(
     )
   }
 
-  return withAlpha(color, alpha)
+  return { value: withAlpha(color, alpha), dependency: null }
 }
 
 function spacing(
@@ -45,7 +59,7 @@ function spacing(
   _source: AstNode,
   value: string,
   ...rest: string[]
-): string {
+): FunctionResult {
   if (!value) {
     throw new Error(`The --spacing(…) function requires an argument, but received none.`)
   }
@@ -76,12 +90,12 @@ function spacing(
   // - That means that a value of `1` can be replaced by `multiplier`
   let valueDimension = dimensions.get(value)
   if (valueDimension) {
-    if (valueDimension[0] === 0) return '0px'
-    if (valueDimension[0] === 1) return multiplier
+    if (valueDimension[0] === 0) return { value: '0px', dependency: null }
+    if (valueDimension[0] === 1) return { value: multiplier, dependency: '--spacing' }
   }
 
   // No known optimizations available, use full calculation
-  return `calc(${multiplier} * ${value})`
+  return { value: `calc(${multiplier} * ${value})`, dependency: '--spacing' }
 }
 
 function theme(
@@ -89,7 +103,7 @@ function theme(
   source: AstNode,
   path: string,
   ...fallback: string[]
-): string {
+): FunctionResult {
   if (!path.startsWith('--')) {
     throw new Error(`The --theme(…) function can only be used with CSS variables from your theme.`)
   }
@@ -108,24 +122,25 @@ function theme(
     inline = true
   }
 
+  let dependency = normalizeThemeDependency(path)
   let resolvedValue = designSystem.resolveThemeValue(path, inline)
 
   if (!resolvedValue) {
-    if (fallback.length > 0) return fallback.join(', ')
+    if (fallback.length > 0) return { value: fallback.join(', '), dependency: null }
     throw new Error(
       `Could not resolve value for theme function: \`theme(${path})\`. Consider checking if the variable name is correct or provide a fallback value to silence this error.`,
     )
   }
 
   if (fallback.length === 0) {
-    return resolvedValue
+    return { value: resolvedValue, dependency }
   }
 
   let joinedFallback = fallback.join(', ')
-  if (joinedFallback === 'initial') return resolvedValue
+  if (joinedFallback === 'initial') return { value: resolvedValue, dependency }
 
   // When the resolved value returns `initial`, resolve with the fallback value
-  if (resolvedValue === 'initial') return joinedFallback
+  if (resolvedValue === 'initial') return { value: joinedFallback, dependency: null }
 
   // Inject the fallback of a `--theme(…)` function into the fallback of a referenced `--theme(…)`
   // function or `var(…)` declaration. If the referenced function already defines a fallback, we use
@@ -139,10 +154,10 @@ function theme(
   ) {
     let valueAst = ValueParser.parse(resolvedValue)
     injectFallbackForInitialFallback(valueAst, joinedFallback)
-    return ValueParser.toCss(valueAst)
+    return { value: ValueParser.toCss(valueAst), dependency }
   }
 
-  return resolvedValue
+  return { value: resolvedValue, dependency }
 }
 
 function legacyTheme(
@@ -150,13 +165,14 @@ function legacyTheme(
   _source: AstNode,
   path: string,
   ...fallback: string[]
-): string {
+): FunctionResult {
   path = eventuallyUnquote(path)
 
+  let dependency = normalizeThemeDependency(path)
   let resolvedValue = designSystem.resolveThemeValue(path)
 
   if (!resolvedValue && fallback.length > 0) {
-    return fallback.join(', ')
+    return { value: fallback.join(', '), dependency: null }
   }
 
   if (!resolvedValue) {
@@ -165,7 +181,7 @@ function legacyTheme(
     )
   }
 
-  return resolvedValue
+  return { value: resolvedValue, dependency }
 }
 
 export const THEME_FUNCTION_INVOCATION = new RegExp(
@@ -207,19 +223,56 @@ export function substituteFunctionsInValue(
   designSystem: DesignSystem,
 ): string {
   let ast = ValueParser.parse(value)
-  walk(ast, (node) => {
-    if (node.kind === 'function' && node.value in CSS_FUNCTIONS) {
+  substituteFunctionsInNodes(ast, source, designSystem, new Set())
+  return ValueParser.toCss(ast)
+}
+
+// Track active theme dependencies along the current expansion stack so cycles
+// fail cleanly while sibling/diamond references to the same key still resolve.
+function substituteFunctionsInNodes(
+  nodes: ValueParser.ValueAstNode[],
+  source: AstNode,
+  designSystem: DesignSystem,
+  active: Set<string>,
+): void {
+  for (let i = 0; i < nodes.length; i++) {
+    let node = nodes[i]
+    if (node.kind !== 'function') continue
+
+    if (node.value in CSS_FUNCTIONS) {
       let args = segment(ValueParser.toCss(node.nodes).trim(), ',').map((x) => x.trim())
-      let result = CSS_FUNCTIONS[node.value as keyof typeof CSS_FUNCTIONS](
+      let { value: result, dependency } = CSS_FUNCTIONS[node.value as keyof typeof CSS_FUNCTIONS](
         designSystem,
         source,
         ...args,
       )
-      return WalkAction.Replace(ValueParser.parse(result))
-    }
-  })
 
-  return ValueParser.toCss(ast)
+      if (dependency !== null && active.has(dependency)) {
+        let path = Array.from(active)
+        let cycle = [...path.slice(path.indexOf(dependency)), dependency].join(' -> ')
+        throw new Error(`Circular dependency detected in theme functions: ${cycle}`)
+      }
+
+      let replacement = ValueParser.parse(result)
+
+      if (dependency !== null) {
+        active.add(dependency)
+        try {
+          substituteFunctionsInNodes(replacement, source, designSystem, active)
+        } finally {
+          active.delete(dependency)
+        }
+      } else {
+        substituteFunctionsInNodes(replacement, source, designSystem, active)
+      }
+
+      nodes.splice(i, 1, ...replacement)
+      i += replacement.length - 1
+      continue
+    }
+
+    substituteFunctionsInNodes(node.nodes, source, designSystem, active)
+  }
 }
 
 function eventuallyUnquote(value: string) {
