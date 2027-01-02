@@ -61,7 +61,7 @@ interface TestConfig {
   installDependencies?: boolean
   retry?: number
 }
-interface TestContext {
+export interface TestContext {
   root: string
   expect: ExpectStatic
   exec(

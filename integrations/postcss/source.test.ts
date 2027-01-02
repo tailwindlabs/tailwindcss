@@ -1,6 +1,40 @@
 import dedent from 'dedent'
 import path from 'node:path'
-import { candidate, css, html, js, json, test, yaml } from '../utils'
+import {
+  candidate,
+  css,
+  html,
+  js,
+  json,
+  retryAssertion,
+  test,
+  yaml,
+  type TestContext,
+} from '../utils'
+
+// Write to a new file until the output contains the class of that file.
+//
+// postcss-cli doesn't rebuild when a file is added, only when an existing file
+// changes. Its watcher reports a new file once its size is stable for 50ms, and
+// a write before that is part of the "add" event. Nothing tells us when the
+// watcher is done, and a slow machine can need longer than any fixed wait. So
+// write again until there is a "change" event.
+//
+// This only repeats the event. It still fails if Tailwind CSS doesn't pick up
+// the new file when postcss-cli rebuilds.
+async function writeNewFile({ fs, expect }: Pick<TestContext, 'fs' | 'expect'>, file: string) {
+  let className = `[.created_&]:content-['${file}']`
+
+  await retryAssertion(async () => {
+    await fs.write(file, html`<div class="${className}"></div>`)
+    await retryAssertion(
+      async () => {
+        expect(await fs.read('./project-a/dist/out.css')).toContain(candidate`${className}`)
+      },
+      { timeout: 500 },
+    )
+  })
+}
 
 test(
   'auto source detection kitchen sink',
@@ -501,33 +535,10 @@ test(
       'project-c/new-folder/new-file.html',
     ])
 
-    // If we don't wait writes will be coalesced into a "add" event which
-    // isn't picked up by postcss-cli.
-    await new Promise((resolve) => setTimeout(resolve, 100))
-
-    await fs.write(
-      'project-b/new-file.html',
-      html`<div class="[.created_&]:content-['project-b/new-file.html']"></div>`,
-    )
-    await fs.write(
-      'project-b/new-folder/new-file.html',
-      html`<div class="[.created_&]:content-['project-b/new-folder/new-file.html']"></div>`,
-    )
-    await fs.write(
-      'project-c/new-file.html',
-      html`<div class="[.created_&]:content-['project-c/new-file.html']"></div>`,
-    )
-    await fs.write(
-      'project-c/new-folder/new-file.html',
-      html`<div class="[.created_&]:content-['project-c/new-folder/new-file.html']"></div>`,
-    )
-
-    await fs.expectFileToContain('./project-a/dist/out.css', [
-      candidate`[.created_&]:content-['project-b/new-file.html']`,
-      candidate`[.created_&]:content-['project-b/new-folder/new-file.html']`,
-      candidate`[.created_&]:content-['project-c/new-file.html']`,
-      candidate`[.created_&]:content-['project-c/new-folder/new-file.html']`,
-    ])
+    await writeNewFile({ fs, expect }, 'project-b/new-file.html')
+    await writeNewFile({ fs, expect }, 'project-b/new-folder/new-file.html')
+    await writeNewFile({ fs, expect }, 'project-c/new-file.html')
+    await writeNewFile({ fs, expect }, 'project-c/new-folder/new-file.html')
   },
 )
 
@@ -794,33 +805,10 @@ test(
       'project-b/src/new-folder/new-file.html',
     ])
 
-    await fs.write(
-      'project-a/src/new-file.html',
-      html`<div class="[.created_&]:content-['project-a/src/new-file.html']"></div>`,
-    )
-    await fs.write(
-      'project-a/src/new-folder/new-file.html',
-      html`<div class="[.created_&]:content-['project-a/src/new-folder/new-file.html']"></div>`,
-    )
-    await fs.write(
-      'project-b/src/new-file.html',
-      html`<div class="[.created_&]:content-['project-b/src/new-file.html']"></div>`,
-    )
-    await fs.write(
-      'project-b/src/new-folder/new-file.html',
-      html`<div class="[.created_&]:content-['project-b/src/new-folder/new-file.html']"></div>`,
-    )
-
-    // If we don't wait writes will be coalesced into a "add" event which
-    // isn't picked up by postcss-cli.
-    await new Promise((resolve) => setTimeout(resolve, 100))
-
-    await fs.expectFileToContain('./project-a/dist/out.css', [
-      candidate`[.created_&]:content-['project-a/src/new-file.html']`,
-      candidate`[.created_&]:content-['project-a/src/new-folder/new-file.html']`,
-      candidate`[.created_&]:content-['project-b/src/new-file.html']`,
-      candidate`[.created_&]:content-['project-b/src/new-folder/new-file.html']`,
-    ])
+    await writeNewFile({ fs, expect }, 'project-a/src/new-file.html')
+    await writeNewFile({ fs, expect }, 'project-a/src/new-folder/new-file.html')
+    await writeNewFile({ fs, expect }, 'project-b/src/new-file.html')
+    await writeNewFile({ fs, expect }, 'project-b/src/new-folder/new-file.html')
 
     fs.expectFileNotToContain('./project-a/dist/out.css', [
       candidate`content-['project-a/src/ignore-me-file.html']`,
