@@ -13349,6 +13349,7 @@ test('bg', async () => {
         'bg-cover',
         'bg-contain',
         'bg-[cover]',
+        'bg-[cover,_32px_24px]',
         'bg-[contain]',
         'bg-[size:120px_120px]',
 
@@ -14092,6 +14093,10 @@ test('bg', async () => {
 
     .bg-\\[contain\\] {
       background-size: contain;
+    }
+
+    .bg-\\[cover\\,_32px_24px\\] {
+      background-size: cover, 32px 24px;
     }
 
     .bg-\\[cover\\] {
@@ -15663,6 +15668,7 @@ test('mask', async () => {
         'mask-cover',
         'mask-contain',
         'mask-[cover]',
+        'mask-[cover,_32px_24px]',
         'mask-[contain]',
         'mask-[size:120px_120px]',
 
@@ -15771,6 +15777,11 @@ test('mask', async () => {
     .mask-\\[contain\\] {
       -webkit-mask-size: contain;
       mask-size: contain;
+    }
+
+    .mask-\\[cover\\,_32px_24px\\] {
+      -webkit-mask-size: cover, 32px 24px;
+      mask-size: cover, 32px 24px;
     }
 
     .mask-\\[cover\\] {

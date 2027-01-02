@@ -305,6 +305,8 @@ function isBackgroundSize(value: string) {
   let count = 0
 
   for (let size of segment(value, ',')) {
+    size = size.trim()
+
     if (size === 'cover' || size === 'contain') {
       count += 1
       continue
