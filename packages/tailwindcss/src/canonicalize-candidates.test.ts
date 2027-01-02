@@ -979,6 +979,12 @@ describe.each([['default'], ['with-variant'], ['important'], ['prefix']])('%s', 
       // `leading-123` maps to `calc(--spacing(123))`.
       ['leading-[123]', 'leading-[123]'],
 
+      // Negative values map to the negative utility
+      ['hue-rotate-[-15deg]', '-hue-rotate-15'],
+      ['-hue-rotate-[15deg]', '-hue-rotate-15'],
+      ['backdrop-hue-rotate-[-90deg]', '-backdrop-hue-rotate-90'],
+      ['-backdrop-hue-rotate-[90deg]', '-backdrop-hue-rotate-90'],
+
       ['data-[selected]:flex', 'data-selected:flex'],
       ['data-[foo=bar]:flex', 'data-[foo=bar]:flex'],
 

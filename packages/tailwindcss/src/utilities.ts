@@ -4280,6 +4280,11 @@ export function createUtilities(theme: Theme) {
           return [decl('filter', 'none')]
       }
     })
+    suggest('filter', () => [
+      {
+        values: ['none'],
+      },
+    ])
 
     utilities.functional('backdrop-filter', (candidate) => {
       if (candidate.modifier) return
@@ -4304,6 +4309,11 @@ export function createUtilities(theme: Theme) {
           return [decl('-webkit-backdrop-filter', 'none'), decl('backdrop-filter', 'none')]
       }
     })
+    suggest('backdrop-filter', () => [
+      {
+        values: ['none'],
+      },
+    ])
 
     functionalUtility('blur', {
       themeKeys: ['--blur'],
@@ -4493,6 +4503,7 @@ export function createUtilities(theme: Theme) {
 
     suggest('hue-rotate', () => [
       {
+        supportsNegative: true,
         values: ['0', '15', '30', '60', '90', '180'],
         valueThemeKeys: ['--hue-rotate'],
       },
@@ -4500,6 +4511,7 @@ export function createUtilities(theme: Theme) {
 
     suggest('backdrop-hue-rotate', () => [
       {
+        supportsNegative: true,
         values: ['0', '15', '30', '60', '90', '180'],
         valueThemeKeys: ['--backdrop-hue-rotate', '--hue-rotate'],
       },
