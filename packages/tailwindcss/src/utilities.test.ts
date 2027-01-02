@@ -14358,6 +14358,16 @@ test('bg', async () => {
   `)
 })
 
+test.each(['url(/background.png)', 'var(--background-image)'])(
+  'bg recognizes an arbitrary image list with a space before %s',
+  async (image) => {
+    let { build } = await compile('@tailwind utilities;')
+    let output = build([`bg-[linear-gradient(red,blue),_${image}]`])
+
+    expect(output).toContain(`background-image: linear-gradient(red,blue), ${image};`)
+  },
+)
+
 test('bg gradients print a space before an arbitrary value', async () => {
   let { build } = await compile(css`
     @tailwind utilities;

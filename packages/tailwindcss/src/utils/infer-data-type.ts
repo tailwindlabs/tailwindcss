@@ -86,6 +86,7 @@ function isImage(value: string) {
   let count = 0
 
   for (let part of segment(value, ',')) {
+    part = part.trim()
     if (part.startsWith('var(')) continue
 
     if (isUrl(part)) {
