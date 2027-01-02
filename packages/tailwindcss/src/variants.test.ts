@@ -8,7 +8,7 @@ const css = String.raw
 test('*', async () => {
   expect(await run(['*:flex'])).toMatchInlineSnapshot(`
     "
-    :is(.\\*\\:flex > *) {
+    .\\*\\:flex > * {
       display: flex;
     }
     "
@@ -19,7 +19,7 @@ test('*', async () => {
 test('**', async () => {
   expect(await run(['**:flex'])).toMatchInlineSnapshot(`
     "
-    :is(.\\*\\*\\:flex *) {
+    .\\*\\*\\:flex * {
       display: flex;
     }
     "

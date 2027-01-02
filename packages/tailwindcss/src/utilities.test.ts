@@ -9994,46 +9994,46 @@ test('space-x', async () => {
       --spacing-4: 1rem;
     }
 
-    :where(.-space-x-0 > :not(:last-child)) {
+    :where(.-space-x-0) > :where(:not(:last-child)) {
       --tw-space-x-reverse: 0;
       margin-inline: 0;
     }
 
-    :where(.-space-x-1 > :not(:last-child)) {
+    :where(.-space-x-1) > :where(:not(:last-child)) {
       --tw-space-x-reverse: 0;
       margin-inline-start: calc(calc(var(--spacing) * -1) * var(--tw-space-x-reverse));
       margin-inline-end: calc(calc(var(--spacing) * -1) * calc(1 - var(--tw-space-x-reverse)));
     }
 
-    :where(.-space-x-4 > :not(:last-child)) {
+    :where(.-space-x-4) > :where(:not(:last-child)) {
       --tw-space-x-reverse: 0;
       margin-inline-start: calc(calc(var(--spacing-4) * -1) * var(--tw-space-x-reverse));
       margin-inline-end: calc(calc(var(--spacing-4) * -1) * calc(1 - var(--tw-space-x-reverse)));
     }
 
-    :where(.space-x-0 > :not(:last-child)) {
+    :where(.space-x-0) > :where(:not(:last-child)) {
       --tw-space-x-reverse: 0;
       margin-inline: 0;
     }
 
-    :where(.space-x-1 > :not(:last-child)) {
+    :where(.space-x-1) > :where(:not(:last-child)) {
       --tw-space-x-reverse: 0;
       margin-inline-start: calc(var(--spacing) * var(--tw-space-x-reverse));
       margin-inline-end: calc(var(--spacing) * calc(1 - var(--tw-space-x-reverse)));
     }
 
-    :where(.space-x-4 > :not(:last-child)) {
+    :where(.space-x-4) > :where(:not(:last-child)) {
       --tw-space-x-reverse: 0;
       margin-inline-start: calc(var(--spacing-4) * var(--tw-space-x-reverse));
       margin-inline-end: calc(var(--spacing-4) * calc(1 - var(--tw-space-x-reverse)));
     }
 
-    :where(.space-x-\\[-0\\] > :not(:last-child)), :where(.space-x-\\[-0px\\] > :not(:last-child)), :where(.space-x-\\[0\\] > :not(:last-child)), :where(.space-x-\\[0px\\] > :not(:last-child)) {
+    :where(.space-x-\\[-0\\]) > :where(:not(:last-child)), :where(.space-x-\\[-0px\\]) > :where(:not(:last-child)), :where(.space-x-\\[0\\]) > :where(:not(:last-child)), :where(.space-x-\\[0px\\]) > :where(:not(:last-child)) {
       --tw-space-x-reverse: 0;
       margin-inline: 0;
     }
 
-    :where(.space-x-\\[4px\\] > :not(:last-child)) {
+    :where(.space-x-\\[4px\\]) > :where(:not(:last-child)) {
       --tw-space-x-reverse: 0;
       margin-inline-start: calc(4px * var(--tw-space-x-reverse));
       margin-inline-end: calc(4px * calc(1 - var(--tw-space-x-reverse)));
@@ -10088,46 +10088,46 @@ test('space-y', async () => {
       --spacing-4: 1rem;
     }
 
-    :where(.-space-y-0 > :not(:last-child)) {
+    :where(.-space-y-0) > :where(:not(:last-child)) {
       --tw-space-y-reverse: 0;
       margin-block: 0;
     }
 
-    :where(.-space-y-1 > :not(:last-child)) {
+    :where(.-space-y-1) > :where(:not(:last-child)) {
       --tw-space-y-reverse: 0;
       margin-block-start: calc(calc(var(--spacing) * -1) * var(--tw-space-y-reverse));
       margin-block-end: calc(calc(var(--spacing) * -1) * calc(1 - var(--tw-space-y-reverse)));
     }
 
-    :where(.-space-y-4 > :not(:last-child)) {
+    :where(.-space-y-4) > :where(:not(:last-child)) {
       --tw-space-y-reverse: 0;
       margin-block-start: calc(calc(var(--spacing-4) * -1) * var(--tw-space-y-reverse));
       margin-block-end: calc(calc(var(--spacing-4) * -1) * calc(1 - var(--tw-space-y-reverse)));
     }
 
-    :where(.space-y-0 > :not(:last-child)) {
+    :where(.space-y-0) > :where(:not(:last-child)) {
       --tw-space-y-reverse: 0;
       margin-block: 0;
     }
 
-    :where(.space-y-1 > :not(:last-child)) {
+    :where(.space-y-1) > :where(:not(:last-child)) {
       --tw-space-y-reverse: 0;
       margin-block-start: calc(var(--spacing) * var(--tw-space-y-reverse));
       margin-block-end: calc(var(--spacing) * calc(1 - var(--tw-space-y-reverse)));
     }
 
-    :where(.space-y-4 > :not(:last-child)) {
+    :where(.space-y-4) > :where(:not(:last-child)) {
       --tw-space-y-reverse: 0;
       margin-block-start: calc(var(--spacing-4) * var(--tw-space-y-reverse));
       margin-block-end: calc(var(--spacing-4) * calc(1 - var(--tw-space-y-reverse)));
     }
 
-    :where(.space-y-\\[-0\\] > :not(:last-child)), :where(.space-y-\\[-0px\\] > :not(:last-child)), :where(.space-y-\\[0\\] > :not(:last-child)), :where(.space-y-\\[0px\\] > :not(:last-child)) {
+    :where(.space-y-\\[-0\\]) > :where(:not(:last-child)), :where(.space-y-\\[-0px\\]) > :where(:not(:last-child)), :where(.space-y-\\[0\\]) > :where(:not(:last-child)), :where(.space-y-\\[0px\\]) > :where(:not(:last-child)) {
       --tw-space-y-reverse: 0;
       margin-block: 0;
     }
 
-    :where(.space-y-\\[4px\\] > :not(:last-child)) {
+    :where(.space-y-\\[4px\\]) > :where(:not(:last-child)) {
       --tw-space-y-reverse: 0;
       margin-block-start: calc(4px * var(--tw-space-y-reverse));
       margin-block-end: calc(4px * calc(1 - var(--tw-space-y-reverse)));
@@ -10154,7 +10154,7 @@ test('space-x-reverse', async () => {
       }
     }
 
-    :where(.space-x-reverse > :not(:last-child)) {
+    :where(.space-x-reverse) > :where(:not(:last-child)) {
       --tw-space-x-reverse: 1;
     }
 
@@ -10179,7 +10179,7 @@ test('space-y-reverse', async () => {
       }
     }
 
-    :where(.space-y-reverse > :not(:last-child)) {
+    :where(.space-y-reverse) > :where(:not(:last-child)) {
       --tw-space-y-reverse: 1;
     }
 
@@ -10206,35 +10206,35 @@ test('divide-x', async () => {
         }
       }
 
-      :where(.divide-x > :not(:last-child)) {
+      :where(.divide-x) > :where(:not(:last-child)) {
         --tw-divide-x-reverse: 0;
         border-inline-style: var(--tw-border-style);
         border-inline-start-width: calc(1px * var(--tw-divide-x-reverse));
         border-inline-end-width: calc(1px * calc(1 - var(--tw-divide-x-reverse)));
       }
 
-      :where(.divide-x-0 > :not(:last-child)) {
+      :where(.divide-x-0) > :where(:not(:last-child)) {
         --tw-divide-x-reverse: 0;
         border-inline-style: var(--tw-border-style);
         border-inline-start-width: calc(0px * var(--tw-divide-x-reverse));
         border-inline-end-width: calc(0px * calc(1 - var(--tw-divide-x-reverse)));
       }
 
-      :where(.divide-x-4 > :not(:last-child)) {
+      :where(.divide-x-4) > :where(:not(:last-child)) {
         --tw-divide-x-reverse: 0;
         border-inline-style: var(--tw-border-style);
         border-inline-start-width: calc(4px * var(--tw-divide-x-reverse));
         border-inline-end-width: calc(4px * calc(1 - var(--tw-divide-x-reverse)));
       }
 
-      :where(.divide-x-123 > :not(:last-child)) {
+      :where(.divide-x-123) > :where(:not(:last-child)) {
         --tw-divide-x-reverse: 0;
         border-inline-style: var(--tw-border-style);
         border-inline-start-width: calc(123px * var(--tw-divide-x-reverse));
         border-inline-end-width: calc(123px * calc(1 - var(--tw-divide-x-reverse)));
       }
 
-      :where(.divide-x-\\[4px\\] > :not(:last-child)) {
+      :where(.divide-x-\\[4px\\]) > :where(:not(:last-child)) {
         --tw-divide-x-reverse: 0;
         border-inline-style: var(--tw-border-style);
         border-inline-start-width: calc(4px * var(--tw-divide-x-reverse));
@@ -10291,7 +10291,7 @@ test('divide-x with custom default border width', async () => {
       }
     }
 
-    :where(.divide-x > :not(:last-child)) {
+    :where(.divide-x) > :where(:not(:last-child)) {
       --tw-divide-x-reverse: 0;
       border-inline-style: var(--tw-border-style);
       border-inline-start-width: calc(2px * var(--tw-divide-x-reverse));
@@ -10327,7 +10327,7 @@ test('divide-y', async () => {
         }
       }
 
-      :where(.divide-y > :not(:last-child)) {
+      :where(.divide-y) > :where(:not(:last-child)) {
         --tw-divide-y-reverse: 0;
         border-bottom-style: var(--tw-border-style);
         border-top-style: var(--tw-border-style);
@@ -10335,7 +10335,7 @@ test('divide-y', async () => {
         border-bottom-width: calc(1px * calc(1 - var(--tw-divide-y-reverse)));
       }
 
-      :where(.divide-y-0 > :not(:last-child)) {
+      :where(.divide-y-0) > :where(:not(:last-child)) {
         --tw-divide-y-reverse: 0;
         border-bottom-style: var(--tw-border-style);
         border-top-style: var(--tw-border-style);
@@ -10343,7 +10343,7 @@ test('divide-y', async () => {
         border-bottom-width: calc(0px * calc(1 - var(--tw-divide-y-reverse)));
       }
 
-      :where(.divide-y-4 > :not(:last-child)) {
+      :where(.divide-y-4) > :where(:not(:last-child)) {
         --tw-divide-y-reverse: 0;
         border-bottom-style: var(--tw-border-style);
         border-top-style: var(--tw-border-style);
@@ -10351,7 +10351,7 @@ test('divide-y', async () => {
         border-bottom-width: calc(4px * calc(1 - var(--tw-divide-y-reverse)));
       }
 
-      :where(.divide-y-123 > :not(:last-child)) {
+      :where(.divide-y-123) > :where(:not(:last-child)) {
         --tw-divide-y-reverse: 0;
         border-bottom-style: var(--tw-border-style);
         border-top-style: var(--tw-border-style);
@@ -10359,7 +10359,7 @@ test('divide-y', async () => {
         border-bottom-width: calc(123px * calc(1 - var(--tw-divide-y-reverse)));
       }
 
-      :where(.divide-y-\\[4px\\] > :not(:last-child)) {
+      :where(.divide-y-\\[4px\\]) > :where(:not(:last-child)) {
         --tw-divide-y-reverse: 0;
         border-bottom-style: var(--tw-border-style);
         border-top-style: var(--tw-border-style);
@@ -10417,7 +10417,7 @@ test('divide-y with custom default border width', async () => {
       }
     }
 
-    :where(.divide-y > :not(:last-child)) {
+    :where(.divide-y) > :where(:not(:last-child)) {
       --tw-divide-y-reverse: 0;
       border-bottom-style: var(--tw-border-style);
       border-top-style: var(--tw-border-style);
@@ -10452,7 +10452,7 @@ test('divide-x-reverse', async () => {
       }
     }
 
-    :where(.divide-x-reverse > :not(:last-child)) {
+    :where(.divide-x-reverse) > :where(:not(:last-child)) {
       --tw-divide-x-reverse: 1;
     }
 
@@ -10477,7 +10477,7 @@ test('divide-y-reverse', async () => {
       }
     }
 
-    :where(.divide-y-reverse > :not(:last-child)) {
+    :where(.divide-y-reverse) > :where(:not(:last-child)) {
       --tw-divide-y-reverse: 1;
     }
 
@@ -10496,27 +10496,27 @@ test('divide-style', async () => {
     await run(['divide-solid', 'divide-dashed', 'divide-dotted', 'divide-double', 'divide-none']),
   ).toMatchInlineSnapshot(`
     "
-    :where(.divide-dashed > :not(:last-child)) {
+    :where(.divide-dashed) > :where(:not(:last-child)) {
       --tw-border-style: dashed;
       border-style: dashed;
     }
 
-    :where(.divide-dotted > :not(:last-child)) {
+    :where(.divide-dotted) > :where(:not(:last-child)) {
       --tw-border-style: dotted;
       border-style: dotted;
     }
 
-    :where(.divide-double > :not(:last-child)) {
+    :where(.divide-double) > :where(:not(:last-child)) {
       --tw-border-style: double;
       border-style: double;
     }
 
-    :where(.divide-none > :not(:last-child)) {
+    :where(.divide-none) > :where(:not(:last-child)) {
       --tw-border-style: none;
       border-style: none;
     }
 
-    :where(.divide-solid > :not(:last-child)) {
+    :where(.divide-solid) > :where(:not(:last-child)) {
       --tw-border-style: solid;
       border-style: solid;
     }
@@ -10955,117 +10955,117 @@ test('divide-color', async () => {
       --border-color-best-blue: #6495ed;
     }
 
-    :where(.divide-\\[\\#0088cc\\] > :not(:last-child)) {
+    :where(.divide-\\[\\#0088cc\\]) > :where(:not(:last-child)) {
       border-color: #08c;
     }
 
-    :where(.divide-\\[\\#0088cc\\]\\/50 > :not(:last-child)), :where(.divide-\\[\\#0088cc\\]\\/\\[0\\.5\\] > :not(:last-child)), :where(.divide-\\[\\#0088cc\\]\\/\\[50\\%\\] > :not(:last-child)) {
+    :where(.divide-\\[\\#0088cc\\]\\/50) > :where(:not(:last-child)), :where(.divide-\\[\\#0088cc\\]\\/\\[0\\.5\\]) > :where(:not(:last-child)), :where(.divide-\\[\\#0088cc\\]\\/\\[50\\%\\]) > :where(:not(:last-child)) {
       border-color: oklab(59.9824% -.067 -.124 / .5);
     }
 
-    :where(.divide-best-blue > :not(:last-child)) {
+    :where(.divide-best-blue) > :where(:not(:last-child)) {
       border-color: var(--border-color-best-blue);
     }
 
-    :where(.divide-current > :not(:last-child)), :where(.divide-current\\/50 > :not(:last-child)) {
+    :where(.divide-current) > :where(:not(:last-child)), :where(.divide-current\\/50) > :where(:not(:last-child)) {
       border-color: currentColor;
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      :where(.divide-current\\/50 > :not(:last-child)) {
+      :where(.divide-current\\/50) > :where(:not(:last-child)) {
         border-color: color-mix(in oklab, currentcolor 50%, transparent);
       }
     }
 
-    :where(.divide-current\\/\\[0\\.5\\] > :not(:last-child)) {
+    :where(.divide-current\\/\\[0\\.5\\]) > :where(:not(:last-child)) {
       border-color: currentColor;
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      :where(.divide-current\\/\\[0\\.5\\] > :not(:last-child)) {
+      :where(.divide-current\\/\\[0\\.5\\]) > :where(:not(:last-child)) {
         border-color: color-mix(in oklab, currentcolor 50%, transparent);
       }
     }
 
-    :where(.divide-current\\/\\[50\\%\\] > :not(:last-child)) {
+    :where(.divide-current\\/\\[50\\%\\]) > :where(:not(:last-child)) {
       border-color: currentColor;
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      :where(.divide-current\\/\\[50\\%\\] > :not(:last-child)) {
+      :where(.divide-current\\/\\[50\\%\\]) > :where(:not(:last-child)) {
         border-color: color-mix(in oklab, currentcolor 50%, transparent);
       }
     }
 
-    :where(.divide-inherit > :not(:last-child)) {
+    :where(.divide-inherit) > :where(:not(:last-child)) {
       border-color: inherit;
     }
 
-    :where(.divide-red-500 > :not(:last-child)) {
+    :where(.divide-red-500) > :where(:not(:last-child)) {
       border-color: var(--color-red-500);
     }
 
-    :where(.divide-red-500\\/2\\.5 > :not(:last-child)) {
+    :where(.divide-red-500\\/2\\.5) > :where(:not(:last-child)) {
       border-color: #ef444406;
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      :where(.divide-red-500\\/2\\.5 > :not(:last-child)) {
+      :where(.divide-red-500\\/2\\.5) > :where(:not(:last-child)) {
         border-color: color-mix(in oklab, var(--color-red-500) 2.5%, transparent);
       }
     }
 
-    :where(.divide-red-500\\/2\\.25 > :not(:last-child)) {
+    :where(.divide-red-500\\/2\\.25) > :where(:not(:last-child)) {
       border-color: #ef444406;
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      :where(.divide-red-500\\/2\\.25 > :not(:last-child)) {
+      :where(.divide-red-500\\/2\\.25) > :where(:not(:last-child)) {
         border-color: color-mix(in oklab, var(--color-red-500) 2.25%, transparent);
       }
     }
 
-    :where(.divide-red-500\\/2\\.75 > :not(:last-child)) {
+    :where(.divide-red-500\\/2\\.75) > :where(:not(:last-child)) {
       border-color: #ef444407;
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      :where(.divide-red-500\\/2\\.75 > :not(:last-child)) {
+      :where(.divide-red-500\\/2\\.75) > :where(:not(:last-child)) {
         border-color: color-mix(in oklab, var(--color-red-500) 2.75%, transparent);
       }
     }
 
-    :where(.divide-red-500\\/50 > :not(:last-child)) {
+    :where(.divide-red-500\\/50) > :where(:not(:last-child)) {
       border-color: #ef444480;
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      :where(.divide-red-500\\/50 > :not(:last-child)) {
+      :where(.divide-red-500\\/50) > :where(:not(:last-child)) {
         border-color: color-mix(in oklab, var(--color-red-500) 50%, transparent);
       }
     }
 
-    :where(.divide-red-500\\/\\[0\\.5\\] > :not(:last-child)) {
+    :where(.divide-red-500\\/\\[0\\.5\\]) > :where(:not(:last-child)) {
       border-color: #ef444480;
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      :where(.divide-red-500\\/\\[0\\.5\\] > :not(:last-child)) {
+      :where(.divide-red-500\\/\\[0\\.5\\]) > :where(:not(:last-child)) {
         border-color: color-mix(in oklab, var(--color-red-500) 50%, transparent);
       }
     }
 
-    :where(.divide-red-500\\/\\[50\\%\\] > :not(:last-child)) {
+    :where(.divide-red-500\\/\\[50\\%\\]) > :where(:not(:last-child)) {
       border-color: #ef444480;
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      :where(.divide-red-500\\/\\[50\\%\\] > :not(:last-child)) {
+      :where(.divide-red-500\\/\\[50\\%\\]) > :where(:not(:last-child)) {
         border-color: color-mix(in oklab, var(--color-red-500) 50%, transparent);
       }
     }
 
-    :where(.divide-transparent > :not(:last-child)) {
+    :where(.divide-transparent) > :where(:not(:last-child)) {
       border-color: #0000;
     }
     "

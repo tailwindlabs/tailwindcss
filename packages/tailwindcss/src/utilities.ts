@@ -2175,7 +2175,7 @@ export function createUtilities(theme: Theme) {
       return [
         atRoot([property('--tw-space-x-reverse', '0')]),
 
-        styleRule(':where(& > :not(:last-child))', [
+        styleRule(':where(&) > :where(:not(:last-child))', [
           decl('--tw-sort', 'row-gap'),
           decl('--tw-space-x-reverse', '0'),
           decl('margin-inline-start', zero ? '0' : `calc(${value} * var(--tw-space-x-reverse))`),
@@ -2207,7 +2207,7 @@ export function createUtilities(theme: Theme) {
 
       return [
         atRoot([property('--tw-space-y-reverse', '0')]),
-        styleRule(':where(& > :not(:last-child))', [
+        styleRule(':where(&) > :where(:not(:last-child))', [
           decl('--tw-sort', 'column-gap'),
           decl('--tw-space-y-reverse', '0'),
           decl('margin-block-start', zero ? '0' : `calc(${value} * var(--tw-space-y-reverse))`),
@@ -2224,7 +2224,7 @@ export function createUtilities(theme: Theme) {
   staticUtility('space-x-reverse', [
     () => atRoot([property('--tw-space-x-reverse', '0')]),
     () =>
-      styleRule(':where(& > :not(:last-child))', [
+      styleRule(':where(&) > :where(:not(:last-child))', [
         decl('--tw-sort', 'row-gap'),
         decl('--tw-space-x-reverse', '1'),
       ]),
@@ -2233,7 +2233,7 @@ export function createUtilities(theme: Theme) {
   staticUtility('space-y-reverse', [
     () => atRoot([property('--tw-space-y-reverse', '0')]),
     () =>
-      styleRule(':where(& > :not(:last-child))', [
+      styleRule(':where(&) > :where(:not(:last-child))', [
         decl('--tw-sort', 'column-gap'),
         decl('--tw-space-y-reverse', '1'),
       ]),
@@ -2253,7 +2253,7 @@ export function createUtilities(theme: Theme) {
   colorUtility('divide', {
     themeKeys: ['--divide-color', '--border-color', '--color'],
     handle: (value) => [
-      styleRule(':where(& > :not(:last-child))', [
+      styleRule(':where(&) > :where(:not(:last-child))', [
         decl('--tw-sort', 'divide-color'),
         decl('border-color', value),
       ]),
@@ -2627,7 +2627,7 @@ export function createUtilities(theme: Theme) {
       handle: (value) => [
         atRoot([property('--tw-divide-x-reverse', '0')]),
 
-        styleRule(':where(& > :not(:last-child))', [
+        styleRule(':where(&) > :where(:not(:last-child))', [
           decl('--tw-sort', 'divide-x-width'),
           borderProperties(),
           decl('--tw-divide-x-reverse', '0'),
@@ -2648,7 +2648,7 @@ export function createUtilities(theme: Theme) {
       handle: (value) => [
         atRoot([property('--tw-divide-y-reverse', '0')]),
 
-        styleRule(':where(& > :not(:last-child))', [
+        styleRule(':where(&) > :where(:not(:last-child))', [
           decl('--tw-sort', 'divide-y-width'),
           borderProperties(),
           decl('--tw-divide-y-reverse', '0'),
@@ -2678,18 +2678,20 @@ export function createUtilities(theme: Theme) {
 
     staticUtility('divide-x-reverse', [
       () => atRoot([property('--tw-divide-x-reverse', '0')]),
-      () => styleRule(':where(& > :not(:last-child))', [decl('--tw-divide-x-reverse', '1')]),
+      () =>
+        styleRule(':where(&) > :where(:not(:last-child))', [decl('--tw-divide-x-reverse', '1')]),
     ])
 
     staticUtility('divide-y-reverse', [
       () => atRoot([property('--tw-divide-y-reverse', '0')]),
-      () => styleRule(':where(& > :not(:last-child))', [decl('--tw-divide-y-reverse', '1')]),
+      () =>
+        styleRule(':where(&) > :where(:not(:last-child))', [decl('--tw-divide-y-reverse', '1')]),
     ])
 
     for (let value of ['solid', 'dashed', 'dotted', 'double', 'none']) {
       staticUtility(`divide-${value}`, [
         () =>
-          styleRule(':where(& > :not(:last-child))', [
+          styleRule(':where(&) > :where(:not(:last-child))', [
             decl('--tw-sort', 'divide-style'),
             decl('--tw-border-style', value),
             decl('border-style', value),
