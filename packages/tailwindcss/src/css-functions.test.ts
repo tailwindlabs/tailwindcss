@@ -1571,3 +1571,221 @@ test('upgrades to a full JS compat theme lookup if a value cannot be mapped to a
     "
   `)
 })
+
+describe('circular theme functions', () => {
+  test('throws on self-referencing legacy theme()', async () => {
+    await expect(
+      compileCss(css`
+        @theme {
+          --a: theme(--a);
+        }
+        .x {
+          color: theme(--a);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --a -> --a')
+  })
+
+  test('throws on self-referencing --theme() inside @theme inline', async () => {
+    await expect(
+      compileCss(css`
+        @theme inline {
+          --a: --theme(--a);
+        }
+        .x {
+          color: --theme(--a);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --a -> --a')
+  })
+
+  test('throws on self-referencing --theme() inside @theme reference', async () => {
+    await expect(
+      compileCss(css`
+        @theme reference {
+          --a: --theme(--a);
+        }
+        .x {
+          color: --theme(--a);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --a -> --a')
+  })
+
+  test('throws on mutual --theme() cycle inside an at-rule', async () => {
+    await expect(
+      compileCss(css`
+        @theme {
+          --a: --theme(--b);
+          --b: --theme(--a);
+        }
+        @media (width >= --theme(--a)) {
+          .x {
+            color: red;
+          }
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --a -> --b -> --a')
+  })
+
+  test('throws on self-referencing --spacing()', async () => {
+    await expect(
+      compileCss(css`
+        @theme inline {
+          --spacing: --spacing(2);
+        }
+        .x {
+          padding: --spacing(2);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --spacing -> --spacing')
+  })
+
+  test('throws on cross-function cycle between --spacing() and --theme()', async () => {
+    await expect(
+      compileCss(css`
+        @theme inline {
+          --spacing: --theme(--a);
+          --a: --spacing(2);
+        }
+        .x {
+          padding: --spacing(2);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --a -> --spacing -> --a')
+  })
+
+  test('throws on cycle with opacity modifier or inline flag', async () => {
+    await expect(
+      compileCss(css`
+        @theme inline {
+          --a: --theme(--a / 50%);
+        }
+        .x {
+          color: --theme(--a);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --a -> --a')
+
+    await expect(
+      compileCss(css`
+        @theme {
+          --a: --theme(--a inline);
+        }
+        .x {
+          color: --theme(--a inline);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --a -> --a')
+  })
+
+  test('throws on cycle wrapped inside --alpha() or fallback injection', async () => {
+    await expect(
+      compileCss(css`
+        @theme inline {
+          --a: --alpha(--theme(--a) / 50%);
+        }
+        .x {
+          color: --theme(--a);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --a -> --a')
+
+    await expect(
+      compileCss(css`
+        @theme inline {
+          --a: --theme(--a, initial);
+        }
+        .x {
+          color: --theme(--a, blue);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --a -> --a')
+  })
+
+  test('throws on self-referencing legacy dot-path theme()', async () => {
+    await expect(
+      compileCss(css`
+        @theme {
+          --color-foo: theme(colors.foo);
+        }
+        .x {
+          color: theme(colors.foo);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: colors.foo -> colors.foo')
+  })
+
+  test('ignores cyclic --theme() candidate instead of hanging build()', async () => {
+    expect(
+      await run(
+        ['text-[--theme(--a)]'],
+        css`
+          @theme inline reference {
+            --a: --theme(--a);
+          }
+          @tailwind utilities;
+        `,
+      ),
+    ).toBe('')
+
+    expect(
+      await run(
+        ['text-[--theme(--a_inline)]'],
+        css`
+          @theme reference {
+            --a: --theme(--a inline);
+          }
+          @tailwind utilities;
+        `,
+      ),
+    ).toBe('')
+  })
+
+  test('throws on cyclic --theme() emitted inside @theme', async () => {
+    await expect(
+      compileCss(css`
+        @theme {
+          --a: --theme(--a inline);
+        }
+      `),
+    ).rejects.toThrow('Circular dependency detected in theme functions: --a -> --a')
+  })
+
+  test('allows non-cyclic sibling reuse, fallback chains, and non-inline self-references', async () => {
+    expect(
+      await compileCss(css`
+        @theme inline {
+          --a: #f00;
+        }
+        @theme {
+          --spacing: 0.25rem;
+          --self: --theme(--self);
+          --empty: initial;
+          --via-fallback: --theme(--empty, red);
+        }
+        .x {
+          background: linear-gradient(--theme(--a), --theme(--a));
+          padding: --spacing(2) --spacing(4);
+          color: --theme(--self);
+          border-color: --theme(--empty, --theme(--via-fallback));
+        }
+      `),
+    ).toMatchInlineSnapshot(`
+      "
+      :root, :host {
+        --spacing: .25rem;
+        --self: var(--self);
+        --via-fallback: red;
+      }
+
+      .x {
+        padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+        color: var(--self);
+        border-color: var(--via-fallback);
+        background: linear-gradient(red, red);
+      }
+      "
+    `)
+  })
+})
