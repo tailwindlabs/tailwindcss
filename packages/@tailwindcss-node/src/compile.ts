@@ -1,7 +1,8 @@
 import EnhancedResolve from 'enhanced-resolve'
-import { createJiti, type Jiti } from 'jiti'
+import type { Jiti } from 'jiti'
 import fs from 'node:fs'
 import fsPromises from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -192,9 +193,23 @@ async function importModule(path: string): Promise<any> {
   try {
     return await import(path)
   } catch (error) {
-    jiti ??= createJiti(import.meta.url, { moduleCache: false, fsCache: false })
+    jiti ??= loadJiti().createJiti(import.meta.url, { moduleCache: false, fsCache: false })
     return await jiti.import(path)
   }
+}
+
+// Most projects never need `jiti`, and loading it is slow compared to the rest of
+// a small build, so we only load it when a native `import()` failed.
+function loadJiti(): typeof import('jiti') {
+  // Bun only bundles `jiti` in the standalone CLI when it sees a literal
+  // `require('jiti')`. Bun supports `require` in ESM.
+  if (process.versions.bun) return require('jiti')
+
+  // Use `require` instead of `import('jiti')`, because we also get here in
+  // environments where `import()` doesn't work (e.g. Jest). `import.meta.url` only
+  // exists in the ESM build and `__filename` only exists in the CJS build.
+  let localRequire = createRequire(typeof __filename === 'string' ? __filename : import.meta.url)
+  return localRequire('jiti')
 }
 
 const modules = [
