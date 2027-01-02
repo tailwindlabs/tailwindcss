@@ -8,7 +8,34 @@ const css = String.raw
 test('*', async () => {
   expect(await run(['*:flex'])).toMatchInlineSnapshot(`
     "
-    :is(.\\*\\:flex > *) {
+    .\\*\\:flex > * {
+      display: flex;
+    }
+    "
+  `)
+  expect(
+    await run([
+      '*:hover:flex',
+      'hover:*:flex',
+      '*:*:flex',
+      '*:group-hover:flex',
+      'group-hover:*:flex',
+      '*:in-[.foo]:flex',
+      'in-[.foo]:*:flex',
+    ]),
+  ).toMatchInlineSnapshot(`
+    "
+    .\\*\\:\\*\\:flex > * > * {
+      display: flex;
+    }
+
+    @media (hover: hover) {
+      :is(:where(.group):hover :is(.\\*\\:group-hover\\:flex > *)), :is(:where(.group):hover .group-hover\\:\\*\\:flex) > *, .\\*\\:hover\\:flex > :hover, .hover\\:\\*\\:flex:hover > * {
+        display: flex;
+      }
+    }
+
+    :where(.foo) :is(.\\*\\:in-\\[\\.foo\\]\\:flex > *), :where(.foo) .in-\\[\\.foo\\]\\:\\*\\:flex > * {
       display: flex;
     }
     "
@@ -19,7 +46,29 @@ test('*', async () => {
 test('**', async () => {
   expect(await run(['**:flex'])).toMatchInlineSnapshot(`
     "
-    :is(.\\*\\*\\:flex *) {
+    .\\*\\*\\:flex * {
+      display: flex;
+    }
+    "
+  `)
+  expect(
+    await run([
+      '**:hover:flex',
+      'hover:**:flex',
+      '**:group-hover:flex',
+      'group-hover:**:flex',
+      '**:in-[.foo]:flex',
+      'in-[.foo]:**:flex',
+    ]),
+  ).toMatchInlineSnapshot(`
+    "
+    @media (hover: hover) {
+      :is(:where(.group):hover :is(.\\*\\*\\:group-hover\\:flex *)), :is(:where(.group):hover .group-hover\\:\\*\\*\\:flex) *, .\\*\\*\\:hover\\:flex :hover, .hover\\:\\*\\*\\:flex:hover * {
+        display: flex;
+      }
+    }
+
+    :where(.foo) :is(.\\*\\*\\:in-\\[\\.foo\\]\\:flex *), :where(.foo) .in-\\[\\.foo\\]\\:\\*\\*\\:flex * {
       display: flex;
     }
     "
