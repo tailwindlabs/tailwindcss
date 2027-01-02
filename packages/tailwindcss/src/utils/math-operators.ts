@@ -79,10 +79,10 @@ export function hasMathFn(input: string) {
   return false
 }
 
-// Whether the math function name that starts at `start` is the start of a
+// Whether the function name that starts at `start` is the start of a
 // function call. A `-` before it can be an operator (`1px-min(…)`) or a sign
 // (`-min(…)`), but not part of a custom function name like `--my-calc(…)`.
-function isMathFnStart(input: string, start: number) {
+export function isFunctionStart(input: string, start: number) {
   if (start === 0) return true
 
   let prev = input.charCodeAt(start - 1)
@@ -187,7 +187,7 @@ export function addWhitespaceAroundMathOperators(input: string) {
 
       // This is a known math function so start formatting. Function names are
       // case-insensitive, so `Calc(…)` is `calc(…)`.
-      if (MATH_FUNCTIONS_SET.has(fn.toLowerCase()) && isMathFnStart(input, start)) {
+      if (MATH_FUNCTIONS_SET.has(fn.toLowerCase()) && isFunctionStart(input, start)) {
         formattable.unshift(true)
         continue
       }

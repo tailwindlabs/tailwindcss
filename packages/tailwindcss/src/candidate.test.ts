@@ -1145,8 +1145,6 @@ it('should properly decode escaped underscores but not convert underscores to sp
     ]
   `)
 
-  // Due to limitations in the CSS value parser, the `var(…)` inside the `calc(…)` is not correctly
-  // scanned here.
   expect(run('flex-[calc(0.2*var(--\\_foo))]', { utilities, variants })).toMatchInlineSnapshot(`
     [
       {
@@ -1175,7 +1173,7 @@ it('should properly decode escaped underscores but not convert underscores to sp
         "value": {
           "dataType": null,
           "kind": "arbitrary",
-          "value": "calc(0.2 * var(-- foo))",
+          "value": "calc(0.2 * var(--_foo))",
         },
         "variants": [],
       },
