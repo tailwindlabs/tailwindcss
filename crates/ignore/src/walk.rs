@@ -498,6 +498,8 @@ pub struct WalkBuilder {
     threads: usize,
     skip: Option<Arc<Handle>>,
     filter: Option<Filter>,
+    // CHANGED: Track skipped entries for downstream glob resolution without re-walking disk.
+    on_skip: Option<OnSkip>,
     /// The directory that gitignores should be interpreted relative to.
     ///
     /// Usually this is the directory containing the gitignore file. But in
@@ -520,6 +522,10 @@ enum Sorter {
 
 #[derive(Clone)]
 struct Filter(Arc<dyn Fn(&DirEntry) -> bool + Send + Sync + 'static>);
+
+// CHANGED: Callback invoked when an entry is skipped during traversal.
+#[derive(Clone)]
+struct OnSkip(Arc<dyn Fn(&DirEntry) + Send + Sync + 'static>);
 
 impl std::fmt::Debug for WalkBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -571,6 +577,7 @@ impl WalkBuilder {
             threads: 0,
             skip: None,
             filter: None,
+            on_skip: None,
             global_gitignores_relative_to: OnceLock::new(),
         }
     }
@@ -641,6 +648,7 @@ impl WalkBuilder {
             max_filesize: self.max_filesize,
             skip: self.skip.clone(),
             filter: self.filter.clone(),
+            on_skip: self.on_skip.clone(),
         }
     }
 
@@ -712,6 +720,7 @@ impl WalkBuilder {
             threads: self.threads,
             skip: self.skip.clone(),
             filter: self.filter.clone(),
+            on_skip: self.on_skip.clone(),
         }
     }
 
@@ -1068,6 +1077,17 @@ impl WalkBuilder {
         self
     }
 
+    // CHANGED: Allow callers to observe skipped entries during traversal.
+    /// Register a callback invoked whenever an entry is skipped during traversal
+    /// (by ignore rules, filesize limits, or `filter_entry`).
+    pub fn on_skip<F>(&mut self, callback: F) -> &mut WalkBuilder
+    where
+        F: Fn(&DirEntry) + Send + Sync + 'static,
+    {
+        self.on_skip = Some(OnSkip(Arc::new(callback)));
+        self
+    }
+
     /// Set the current working directory used for matching global gitignores.
     ///
     /// If this is not set, then this walker will attempt to discover the
@@ -1140,6 +1160,8 @@ pub struct Walk {
     max_filesize: Option<u64>,
     skip: Option<Arc<Handle>>,
     filter: Option<Filter>,
+    // CHANGED: Track skipped entries for downstream glob resolution without re-walking disk.
+    on_skip: Option<OnSkip>,
 }
 
 impl Walk {
@@ -1176,6 +1198,16 @@ impl Walk {
         // when particular filesystem operations occurred. Users of this system
         // who ensured correct file-type filters were being used could still
         // get unnecessary file access resulting in large downloads.
+        let skipped = self.should_skip_entry_inner(ent)?;
+        if skipped {
+            if let Some(OnSkip(ref on_skip)) = self.on_skip {
+                on_skip(ent);
+            }
+        }
+        Ok(skipped)
+    }
+
+    fn should_skip_entry_inner(&self, ent: &DirEntry) -> Result<bool, Error> {
         if should_skip_entry(&self.ig, ent) {
             return Ok(true);
         }
@@ -1436,6 +1468,8 @@ pub struct WalkParallel {
     threads: usize,
     skip: Option<Arc<Handle>>,
     filter: Option<Filter>,
+    // CHANGED: Track skipped entries for downstream glob resolution without re-walking disk.
+    on_skip: Option<OnSkip>,
 }
 
 impl WalkParallel {
@@ -1538,6 +1572,7 @@ impl WalkParallel {
                 follow_links: self.follow_links,
                 skip: self.skip.clone(),
                 filter: self.filter.clone(),
+                on_skip: self.on_skip.clone(),
             })
             .collect();
         std::thread::scope(|s| {
@@ -1768,6 +1803,8 @@ struct Worker<'s> {
     /// A predicate applied to dir entries. If true, the entry and all
     /// children will be skipped.
     filter: Option<Filter>,
+    // CHANGED: Optional callback invoked when an entry is skipped.
+    on_skip: Option<OnSkip>,
 }
 
 impl<'s> Worker<'s> {
@@ -1919,6 +1956,9 @@ impl<'s> Worker<'s> {
         // N.B. See analogous call in the single-threaded implementation about
         // why it's important for this to come before the checks below.
         if should_skip_entry(ig, &dent) {
+            if let Some(OnSkip(ref on_skip)) = self.on_skip {
+                on_skip(&dent);
+            }
             return WalkState::Continue;
         }
         if let Some(ref stdout) = self.skip {
@@ -1927,6 +1967,9 @@ impl<'s> Worker<'s> {
                 Err(err) => return self.visitor.visit(Err(err)),
             };
             if is_stdout {
+                if let Some(OnSkip(ref on_skip)) = self.on_skip {
+                    on_skip(&dent);
+                }
                 return WalkState::Continue;
             }
         }
@@ -1948,6 +1991,8 @@ impl<'s> Worker<'s> {
             };
         if !should_skip_filesize && !should_skip_filtered {
             self.send(Work { dent, ignore: ig.clone(), root_device });
+        } else if let Some(OnSkip(ref on_skip)) = self.on_skip {
+            on_skip(&dent);
         }
         WalkState::Continue
     }

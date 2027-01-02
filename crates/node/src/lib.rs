@@ -98,6 +98,9 @@ pub struct ScannerOptions {
   /// Glob sources
   #[napi(ts_type = "ReadonlyArray<SourceEntry>")]
   pub sources: Option<Vec<SourceEntry>>,
+
+  /// Optional directory for persisting per-file scan cache across restarts
+  pub cache_dir: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -120,11 +123,18 @@ pub struct CandidateWithPosition {
 impl Scanner {
   #[napi(constructor)]
   pub fn new(opts: ScannerOptions) -> Self {
+    let sources = match opts.sources {
+      Some(sources) => sources.into_iter().map(Into::into).collect(),
+      None => vec![],
+    };
+
     Self {
-      scanner: tailwindcss_oxide::Scanner::new(match opts.sources {
-        Some(sources) => sources.into_iter().map(Into::into).collect(),
-        None => vec![],
-      }),
+      scanner: match opts.cache_dir {
+        Some(cache_dir) if !cache_dir.is_empty() => {
+          tailwindcss_oxide::Scanner::with_cache_dir(sources, cache_dir.into())
+        }
+        _ => tailwindcss_oxide::Scanner::new(sources),
+      },
     }
   }
 
