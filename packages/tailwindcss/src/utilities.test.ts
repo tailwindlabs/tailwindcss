@@ -13350,6 +13350,7 @@ test('bg', async () => {
         'bg-contain',
         'bg-[cover]',
         'bg-[contain]',
+        'bg-[0_auto]',
         'bg-[size:120px_120px]',
 
         // background-attachment
@@ -13368,6 +13369,7 @@ test('bg', async () => {
         'bg-right',
         'bg-center',
         'bg-[50%]',
+        'bg-[0_25%]',
         'bg-[120px]',
         'bg-[120px_120px]',
         'bg-[length:120px_120px]',
@@ -14090,6 +14092,10 @@ test('bg', async () => {
       background-image: none;
     }
 
+    .bg-\\[0_auto\\] {
+      background-size: 0;
+    }
+
     .bg-\\[contain\\] {
       background-size: contain;
     }
@@ -14124,6 +14130,10 @@ test('bg', async () => {
 
     .bg-scroll {
       background-attachment: scroll;
+    }
+
+    .bg-\\[0_25\\%\\] {
+      background-position: 0 25%;
     }
 
     .bg-\\[50\\%\\] {
@@ -15664,6 +15674,7 @@ test('mask', async () => {
         'mask-contain',
         'mask-[cover]',
         'mask-[contain]',
+        'mask-[auto_0.0]',
         'mask-[size:120px_120px]',
 
         // mask-position
@@ -15678,6 +15689,7 @@ test('mask', async () => {
         'mask-right',
         'mask-center',
         'mask-[50%]',
+        'mask-[right_0_bottom_1rem]',
         'mask-[120px]',
         'mask-[120px_120px]',
         'mask-[length:120px_120px]',
@@ -15768,6 +15780,11 @@ test('mask', async () => {
       mask-type: luminance;
     }
 
+    .mask-\\[auto_0\\.0\\] {
+      -webkit-mask-size: auto 0;
+      mask-size: auto 0;
+    }
+
     .mask-\\[contain\\] {
       -webkit-mask-size: contain;
       mask-size: contain;
@@ -15811,6 +15828,11 @@ test('mask', async () => {
     .mask-\\[120px_120px\\], .mask-\\[position\\:120px_120px\\] {
       -webkit-mask-position: 120px 120px;
       mask-position: 120px 120px;
+    }
+
+    .mask-\\[right_0_bottom_1rem\\] {
+      -webkit-mask-position: right 0 bottom 1rem;
+      mask-position: right 0 bottom 1rem;
     }
 
     .mask-bottom {

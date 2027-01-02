@@ -256,6 +256,10 @@ export function isLength(value: string): boolean {
   return IS_LENGTH.test(value) || IS_LENGTH_FN.test(value) || hasMathFn(value)
 }
 
+function isLengthPercentage(value: string): boolean {
+  return isLength(value) || isPercentage(value) || (IS_NUMBER.test(value) && Number(value) === 0)
+}
+
 /* -------------------------------------------------------------------------- */
 
 function isBackgroundPosition(value: string): boolean {
@@ -275,7 +279,7 @@ function isBackgroundPosition(value: string): boolean {
 
     if (part.startsWith('var(')) continue
 
-    if (isLength(part) || isPercentage(part)) {
+    if (isLengthPercentage(part)) {
       count += 1
       continue
     }
@@ -317,7 +321,7 @@ function isBackgroundSize(value: string) {
       return false
     }
 
-    if (values.every((value) => value === 'auto' || isLength(value) || isPercentage(value))) {
+    if (values.every((value) => value === 'auto' || isLengthPercentage(value))) {
       count += 1
       continue
     }
