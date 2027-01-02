@@ -485,147 +485,169 @@ class Root {
       _addWatchFile(file)
     }
 
-    let requiresBuildPromise = this.requiresBuild()
     let inputBase = path.dirname(path.resolve(inputPath))
     let sourcesKey: string | null = null
 
-    if (
-      !this.compiler ||
-      !this.scanner ||
-      this.content !== content ||
-      (await requiresBuildPromise)
-    ) {
-      // Set again once the setup succeeds, so a failed setup is retried
-      this.content = null
-      clearRequireCache(Array.from(this.buildDependencies.keys()))
-      this.buildDependencies.clear()
+    try {
+      if (
+        !this.compiler ||
+        !this.scanner ||
+        this.content !== content ||
+        (await this.requiresBuild())
+      ) {
+        // Set again once the setup succeeds, so a failed setup is retried
+        this.compiler = undefined
+        this.scanner = undefined
+        this.content = null
+        clearRequireCache(Array.from(this.buildDependencies.keys()))
+        this.buildDependencies.clear()
 
-      await this.addBuildDependency(idToPath(inputPath))
+        await this.addBuildDependency(idToPath(inputPath))
 
-      DEBUG && I.start('Setup compiler')
-      let addBuildDependenciesPromises: Promise<void>[] = []
-      this.compiler = await compile(content, {
-        from: this.enableSourceMaps ? this.id : undefined,
-        base: inputBase,
-        shouldRewriteUrls: true,
-        onDependency: (path) => {
-          addWatchFile(path)
-          addBuildDependenciesPromises.push(this.addBuildDependency(path))
-        },
+        DEBUG && I.start('Setup compiler')
+        let addBuildDependenciesPromises: Promise<void>[] = []
+        try {
+          this.compiler = await compile(content, {
+            from: this.enableSourceMaps ? this.id : undefined,
+            base: inputBase,
+            shouldRewriteUrls: true,
+            onDependency: (path) => {
+              addWatchFile(path)
+              addBuildDependenciesPromises.push(this.addBuildDependency(path))
+            },
 
-        customCssResolver: this.customCssResolver,
-        customJsResolver: this.customJsResolver,
-      })
-      await Promise.all(addBuildDependenciesPromises)
-      DEBUG && I.end('Setup compiler')
+            customCssResolver: this.customCssResolver,
+            customJsResolver: this.customJsResolver,
+          })
+        } finally {
+          await Promise.all(addBuildDependenciesPromises)
+        }
+        DEBUG && I.end('Setup compiler')
+
+        if (!this.isTailwindRoot()) {
+          return false
+        }
+
+        DEBUG && I.start('Setup scanner')
+
+        let sources = (() => {
+          // Disable auto source detection
+          if (this.compiler.root === 'none') {
+            return []
+          }
+
+          // No root specified, auto-detect based on the `**/*` pattern
+          if (this.compiler.root === null) {
+            return [{ base: this.base, pattern: '**/*', negated: false }]
+          }
+
+          // Use the specified root
+          return [{ ...this.compiler.root, negated: false }]
+        })().concat(this.compiler.sources)
+
+        this.scanner = new Scanner({ sources })
+        if (scannedCandidates) sourcesKey = JSON.stringify(sources)
+        DEBUG && I.end('Setup scanner')
+
+        this.content = content
+      } else {
+        for (let buildDependency of this.buildDependencies.keys()) {
+          addWatchFile(buildDependency)
+        }
+      }
 
       if (!this.isTailwindRoot()) {
         return false
       }
 
-      DEBUG && I.start('Setup scanner')
+      let newCandidates: string[] = []
+      if (this.compiler.features & Features.Utilities) {
+        // This should not be here, but right now the Vite plugin is setup where we
+        // setup a new scanner and compiler every time we request the CSS file
+        // (regardless whether it actually changed or not).
+        DEBUG && I.start('Scan for candidates')
+        let candidates = sourcesKey ? scannedCandidates?.get(sourcesKey) : undefined
+        if (!candidates) {
+          candidates = this.scanner.scan()
+          if (sourcesKey) scannedCandidates?.set(sourcesKey, candidates)
+        }
+        for (let candidate of candidates) {
+          if (!this.candidates.has(candidate)) {
+            newCandidates.push(candidate)
+          }
+        }
+        DEBUG && I.end('Scan for candidates')
+      }
 
-      let sources = (() => {
-        // Disable auto source detection
-        if (this.compiler.root === 'none') {
-          return []
+      if (this.compiler.features & Features.Utilities) {
+        DEBUG && I.start('Register dependency messages')
+        if (_addWatchFile) {
+          // Watch individual files found via custom `@source` paths
+          for (let file of this.scanner.files) {
+            addWatchFile(file)
+          }
+
+          // Watch globs found via custom `@source` paths
+          for (let glob of this.scanner.globs) {
+            if (glob.pattern[0] === '!') continue
+
+            let relative = path.relative(this.base, glob.base)
+            if (relative[0] !== '.') {
+              relative = './' + relative
+            }
+            // Ensure relative is a posix style path since we will merge it with the
+            // glob.
+            relative = normalizePath(relative)
+
+            addWatchFile(path.posix.join(relative, glob.pattern))
+          }
         }
 
-        // No root specified, auto-detect based on the `**/*` pattern
-        if (this.compiler.root === null) {
-          return [{ base: this.base, pattern: '**/*', negated: false }]
+        let root = this.compiler.root
+
+        if (root !== 'none' && root !== null) {
+          let basePath = normalizePath(path.resolve(root.base, root.pattern))
+
+          let isDir = await fs.stat(basePath).then(
+            (stats) => stats.isDirectory(),
+            () => false,
+          )
+
+          // A `source(…)` with only files (e.g. `{a.html,b.html}`) has no globs, so it's not checked
+          if (!isDir && this.scanner.globs.some((glob) => glob.pattern[0] !== '!')) {
+            throw new Error(
+              `The path given to \`source(…)\` must be a directory but got \`source(${basePath})\` instead.`,
+            )
+          }
         }
-
-        // Use the specified root
-        return [{ ...this.compiler.root, negated: false }]
-      })().concat(this.compiler.sources)
-
-      this.scanner = new Scanner({ sources })
-      if (scannedCandidates) sourcesKey = JSON.stringify(sources)
-      DEBUG && I.end('Setup scanner')
-
-      this.content = content
-    } else {
-      for (let buildDependency of this.buildDependencies.keys()) {
-        addWatchFile(buildDependency)
+        DEBUG && I.end('Register dependency messages')
       }
-    }
 
-    if (!this.isTailwindRoot()) {
-      return false
-    }
+      DEBUG && I.start('Build CSS')
+      let code = this.compiler.build(
+        newCandidates.length > 0 ? [...this.candidates, ...newCandidates] : [...this.candidates],
+      )
+      DEBUG && I.end('Build CSS')
 
-    if (this.compiler.features & Features.Utilities) {
-      // This should not be here, but right now the Vite plugin is setup where we
-      // setup a new scanner and compiler every time we request the CSS file
-      // (regardless whether it actually changed or not).
-      DEBUG && I.start('Scan for candidates')
-      let candidates = sourcesKey ? scannedCandidates?.get(sourcesKey) : undefined
-      if (!candidates) {
-        candidates = this.scanner.scan()
-        if (sourcesKey) scannedCandidates?.set(sourcesKey, candidates)
-      }
-      for (let candidate of candidates) {
+      DEBUG && I.start('Build Source Map')
+      let map = this.enableSourceMaps ? toSourceMap(this.compiler.buildSourceMap()).raw : undefined
+      DEBUG && I.end('Build Source Map')
+
+      for (let candidate of newCandidates) {
         this.candidates.add(candidate)
       }
-      DEBUG && I.end('Scan for candidates')
-    }
 
-    if (this.compiler.features & Features.Utilities) {
-      DEBUG && I.start('Register dependency messages')
-      if (_addWatchFile) {
-        // Watch individual files found via custom `@source` paths
-        for (let file of this.scanner.files) {
-          addWatchFile(file)
-        }
-
-        // Watch globs found via custom `@source` paths
-        for (let glob of this.scanner.globs) {
-          if (glob.pattern[0] === '!') continue
-
-          let relative = path.relative(this.base, glob.base)
-          if (relative[0] !== '.') {
-            relative = './' + relative
-          }
-          // Ensure relative is a posix style path since we will merge it with the
-          // glob.
-          relative = normalizePath(relative)
-
-          addWatchFile(path.posix.join(relative, glob.pattern))
-        }
+      return {
+        code,
+        map,
       }
-
-      let root = this.compiler.root
-
-      if (root !== 'none' && root !== null) {
-        let basePath = normalizePath(path.resolve(root.base, root.pattern))
-
-        let isDir = await fs.stat(basePath).then(
-          (stats) => stats.isDirectory(),
-          () => false,
-        )
-
-        // A `source(…)` with only files (e.g. `{a.html,b.html}`) has no globs, so it's not checked
-        if (!isDir && this.scanner.globs.some((glob) => glob.pattern[0] !== '!')) {
-          throw new Error(
-            `The path given to \`source(…)\` must be a directory but got \`source(${basePath})\` instead.`,
-          )
-        }
-      }
-      DEBUG && I.end('Register dependency messages')
-    }
-
-    DEBUG && I.start('Build CSS')
-    let code = this.compiler.build([...this.candidates])
-    DEBUG && I.end('Build CSS')
-
-    DEBUG && I.start('Build Source Map')
-    let map = this.enableSourceMaps ? toSourceMap(this.compiler.buildSourceMap()).raw : undefined
-    DEBUG && I.end('Build Source Map')
-
-    return {
-      code,
-      map,
+    } catch (error) {
+      // Drop the cached compiler and scanner on any failure so the next request
+      // retries instead of reusing stale or partially mutated state.
+      this.compiler = undefined
+      this.scanner = undefined
+      this.content = null
+      throw error
     }
   }
 

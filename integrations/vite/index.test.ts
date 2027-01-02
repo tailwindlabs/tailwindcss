@@ -2203,3 +2203,104 @@ test(
     })
   },
 )
+
+// https://github.com/tailwindlabs/tailwindcss/issues/20879
+test(
+  'dev mode keeps returning errors after a failed compile until the error is fixed',
+  {
+    fs: {
+      'package.json': json`
+        {
+          "type": "module",
+          "dependencies": {
+            "@tailwindcss/vite": "workspace:^",
+            "tailwindcss": "workspace:^"
+          },
+          "devDependencies": {
+            "vite": "^8"
+          }
+        }
+      `,
+      'vite.config.ts': ts`
+        import tailwindcss from '@tailwindcss/vite'
+        import { defineConfig } from 'vite'
+
+        export default defineConfig({
+          plugins: [tailwindcss()],
+        })
+      `,
+      'index.html': html`
+        <head>
+          <link rel="stylesheet" href="./src/index.css" />
+        </head>
+        <body>
+          <div class="underline">Hello, world!</div>
+        </body>
+      `,
+      'src/index.css': css`
+        @import 'tailwindcss';
+        @import './theme.css';
+      `,
+      'src/theme.css': css`
+        .theme-a {
+          color: red;
+        }
+      `,
+    },
+  },
+  async ({ fs, spawn, expect }) => {
+    let process = await spawn('pnpm vite dev')
+    await process.onStdout((m) => m.includes('ready in'))
+
+    let url = ''
+    await process.onStdout((m) => {
+      let match = /Local:\s*(http.*)\//.exec(m)
+      if (match) url = match[1]
+      return Boolean(url)
+    })
+
+    await retryAssertion(async () => {
+      let response = await fetch(`${url}/src/index.css`)
+      expect(response.status).toBe(200)
+      expect(await response.text()).toContain('.theme-a')
+    })
+
+    // Introduce a compile error in the imported stylesheet
+    await fs.write(
+      'src/theme.css',
+      css`
+        .theme-b {
+          @apply nope;
+        }
+      `,
+    )
+
+    // Wait until Vite sees the file change and the first request fails
+    await retryAssertion(async () => {
+      let response = await fetch(`${url}/src/index.css`)
+      expect(response.status).toBe(500)
+    })
+
+    // A second request without editing any file must also fail instead of serving stale CSS
+    let secondResponse = await fetch(`${url}/src/index.css`)
+    expect(secondResponse.status).toBe(500)
+
+    // Fixing the imported stylesheet recovers cleanly
+    await fs.write(
+      'src/theme.css',
+      css`
+        .theme-c {
+          color: blue;
+        }
+      `,
+    )
+
+    await retryAssertion(async () => {
+      let response = await fetch(`${url}/src/index.css`)
+      expect(response.status).toBe(200)
+      let body = await response.text()
+      expect(body).toContain('.theme-c')
+      expect(body).not.toContain('.theme-a')
+    })
+  },
+)
