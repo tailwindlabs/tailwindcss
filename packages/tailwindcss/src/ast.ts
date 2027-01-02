@@ -2046,7 +2046,7 @@ function isVariableUsed(
     alreadySeenVariables.add(variable)
   }
 
-  let options = theme.getOptions(variable)
+  let options = theme.getOptions(theme.unprefixKey(variable))
   if (options & (ThemeOptions.STATIC | ThemeOptions.USED)) {
     return true
   } else {
