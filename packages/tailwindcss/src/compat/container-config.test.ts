@@ -352,6 +352,94 @@ test('padding applies to custom `container` screens', async () => {
   `)
 })
 
+test('custom `container` screens are sorted from small to large', async () => {
+  expect(
+    await run(
+      ['container'],
+      css`
+        @theme default {
+          --breakpoint-sm: 40rem;
+          --breakpoint-md: 48rem;
+          --breakpoint-lg: 64rem;
+        }
+        @config "./config.js";
+        @tailwind utilities;
+      `,
+      {
+        loadModule: async () => ({
+          module: {
+            theme: {
+              container: {
+                padding: {
+                  sm: '1rem',
+                  lg: '2rem',
+                },
+                screens: {
+                  lg: '1024px',
+                  sm: '640px',
+                  md: '768px',
+                },
+              },
+            },
+          },
+          base: '/root',
+          path: '',
+        }),
+      },
+    ),
+  ).toMatchInlineSnapshot(`
+    "
+    .container {
+      width: 100%;
+    }
+
+    @media (min-width: 40rem) {
+      .container {
+        max-width: 40rem;
+      }
+    }
+
+    @media (min-width: 48rem) {
+      .container {
+        max-width: 48rem;
+      }
+    }
+
+    @media (min-width: 64rem) {
+      .container {
+        max-width: 64rem;
+      }
+    }
+
+    @media (min-width: 40rem) {
+      .container {
+        max-width: none;
+      }
+    }
+
+    @media (min-width: 640px) {
+      .container {
+        max-width: 640px;
+        padding-inline: 1rem;
+      }
+    }
+
+    @media (min-width: 768px) {
+      .container {
+        max-width: 768px;
+      }
+    }
+
+    @media (min-width: 1024px) {
+      .container {
+        max-width: 1024px;
+        padding-inline: 2rem;
+      }
+    }
+    "
+  `)
+})
+
 test("an empty `screen` config will undo all custom media screens and won't apply any breakpoint-specific padding", async () => {
   expect(
     await run(

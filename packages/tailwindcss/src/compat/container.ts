@@ -64,6 +64,8 @@ export function buildCustomContainerUtilityRules(
       )
     }
 
+    let containerScreens: [key: string, value: string][] = []
+
     for (let [key, value] of Object.entries(screens)) {
       if (typeof value === 'object') {
         if ('min' in value) {
@@ -73,6 +75,15 @@ export function buildCustomContainerUtilityRules(
         }
       }
 
+      containerScreens.push([key, value])
+    }
+
+    // Emit the screens from small to large, so that the rule of the largest
+    // matching screen wins, regardless of the order of the keys in the config.
+    // Like in v3, only the numbers are compared and the units are ignored.
+    containerScreens.sort((a, z) => parseFloat(a[1]) - parseFloat(z[1]) || 0)
+
+    for (let [key, value] of containerScreens) {
       // We're inlining the breakpoint values because the screens configured in
       // the `container` option do not have to match the ones defined in the
       // root `screen` setting.
