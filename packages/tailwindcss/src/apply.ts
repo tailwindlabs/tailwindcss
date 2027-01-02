@@ -164,6 +164,13 @@ export function substituteAtApply(ast: AstNode[], designSystem: DesignSystem) {
       let normalIdents: string[] = []
       let dashedIdents: string[] = []
 
+      // The CSS parser collapses whitespace and removes comments. Walk the original
+      // rule in parallel so that each utility points back to its spelling in the file.
+      let src = child.src
+      let source = src?.[0].code.slice(src[1], src[2])
+      let gap = /(?:\s|\/\*[\s\S]*?\*\/)+/y
+      gap.lastIndex = 6 /* '@apply'.length */
+
       for (let [part, offset] of splitApplyParams(child.params)) {
         if (isDashedIdent(part)) {
           dashedIdents.push(part)
@@ -171,7 +178,14 @@ export function substituteAtApply(ast: AstNode[], designSystem: DesignSystem) {
           normalIdents.push(part)
         }
 
-        candidateOffsets[part] = offset
+        if (source && gap.test(source) && source.startsWith(part, gap.lastIndex)) {
+          candidateOffsets[part] = gap.lastIndex
+          gap.lastIndex += part.length
+        } else {
+          // A plugin can change the parameters without changing the source.
+          source = undefined
+          candidateOffsets[part] = 7 /* '@apply '.length */ + offset
+        }
       }
 
       if (dashedIdents.length) {
@@ -275,8 +289,6 @@ export function substituteAtApply(ast: AstNode[], designSystem: DesignSystem) {
           },
         })
 
-        let src = child.src
-
         let candidateAst = compiled.astNodes.map((node) => {
           let candidate = compiled.nodeSorting.get(node)?.candidate
           let candidateOffset = candidate ? candidateOffsets[candidate] : undefined
@@ -296,7 +308,7 @@ export function substituteAtApply(ast: AstNode[], designSystem: DesignSystem) {
 
           let candidateSrc: SourceLocation = [src[0], src[1], src[2]]
 
-          candidateSrc[1] += 7 /* '@apply '.length */ + candidateOffset
+          candidateSrc[1] += candidateOffset
           candidateSrc[2] = candidateSrc[1] + candidate.length
 
           // While the original nodes may have come from an `@utility` we still
