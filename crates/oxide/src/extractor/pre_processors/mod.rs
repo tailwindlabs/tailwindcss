@@ -1,5 +1,6 @@
 pub mod clojure;
 pub mod elixir;
+pub mod erb;
 pub mod haml;
 pub mod json;
 pub mod markdown;
@@ -16,6 +17,7 @@ pub mod vue;
 
 pub use clojure::*;
 pub use elixir::*;
+pub use erb::*;
 pub use haml::*;
 pub use json::*;
 pub use markdown::*;
