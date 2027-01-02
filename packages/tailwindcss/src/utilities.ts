@@ -2028,6 +2028,12 @@ export function createUtilities(theme: Theme) {
     },
   })
 
+  suggest('auto-cols', () => [
+    {
+      values: theme.get(['--spacing']) ? DEFAULT_SPACING_SUGGESTIONS : [],
+    },
+  ])
+
   functionalUtility('auto-rows', {
     themeKeys: ['--grid-auto-rows'],
     handleBareValue: ({ value }) => {
@@ -2043,6 +2049,12 @@ export function createUtilities(theme: Theme) {
       fr: [decl('grid-auto-rows', 'minmax(0, 1fr)')],
     },
   })
+
+  suggest('auto-rows', () => [
+    {
+      values: theme.get(['--spacing']) ? DEFAULT_SPACING_SUGGESTIONS : [],
+    },
+  ])
 
   functionalUtility('grid-cols', {
     themeKeys: ['--grid-template-columns'],
