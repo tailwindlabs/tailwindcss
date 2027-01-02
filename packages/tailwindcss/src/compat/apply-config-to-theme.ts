@@ -9,7 +9,7 @@ function resolveThemeValue(value: unknown, subValue: string | null = null): stri
     typeof value[1] === 'object' &&
     typeof value[1] !== null
   ) {
-    return subValue ? (value[1][subValue] ?? null) : value[0]
+    return subValue ? (value[1][subValue] ?? null) : resolveThemeValue(value[0])
   } else if (Array.isArray(value) && subValue === null) {
     return value.join(', ')
   } else if (typeof value === 'string' && subValue === null) {
@@ -120,7 +120,7 @@ export function themeableValues(config: ResolvedConfig['theme']): [string[], unk
     }
 
     if (isValidThemeTuple(value)) {
-      toAdd.push([path, value[0]])
+      toAdd.push([path, Array.isArray(value[0]) ? value[0].join(', ') : value[0]])
 
       for (let key of Reflect.ownKeys(value[1]) as string[]) {
         toAdd.push([[...path, `-${key}`], value[1][key]])
@@ -243,14 +243,20 @@ function isValidThemePrimitive(value: unknown) {
   return typeof value === 'number' || typeof value === 'string'
 }
 
-function isValidThemeTuple(value: unknown): value is [string, Record<string, string | number>] {
+function isValidThemeTuple(
+  value: unknown,
+): value is [string | string[], Record<string, string | number>] {
   // Check for tuple values of the form
-  // `[string, Record<string, string | number>]`
+  // `[string | string[], Record<string, string | number>]`
   if (!Array.isArray(value)) return false
   if (value.length !== 2) return false
 
-  // A string or number as the "value"
-  if (typeof value[0] !== 'string' && typeof value[0] !== 'number') return false
+  // A string or number as the "value", or a list of strings (e.g. font families)
+  if (Array.isArray(value[0])) {
+    if (!value[0].every((v) => typeof v === 'string')) return false
+  } else if (typeof value[0] !== 'string' && typeof value[0] !== 'number') {
+    return false
+  }
 
   // An object as the nested theme values
   if (value[1] === undefined || value[1] === null) return false

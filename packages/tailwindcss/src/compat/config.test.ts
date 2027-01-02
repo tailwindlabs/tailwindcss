@@ -852,6 +852,51 @@ describe('default font family compatibility', () => {
     `)
   })
 
+  test('extending `fontFamily.sans` in a config file with a list of font families and `fontFeatureSettings` sets `--default-font-*`', async ({
+    expect,
+  }) => {
+    expect(
+      await run(
+        ['font-sans'],
+        css`
+          @theme default {
+            --font-sans: ui-sans-serif, system-ui, sans-serif;
+            --default-font-family: --theme(--font-sans, initial);
+            --default-font-feature-settings: --theme(--font-sans--font-feature-settings, initial);
+          }
+          @config "./config.js";
+          html {
+            font-family: --theme(--default-font-family, sans-serif);
+            font-feature-settings: --theme(--default-font-feature-settings, normal);
+          }
+          @tailwind utilities;
+        `,
+        {
+          loadModule: async () => ({
+            module: {
+              theme: {
+                extend: {
+                  fontFamily: {
+                    sans: [['Inter', 'sans-serif'], { fontFeatureSettings: '"cv11"' }],
+                  },
+                },
+              },
+            },
+            base: '/root',
+            path: '',
+          }),
+        },
+      ),
+    ).toMatchInlineSnapshot(`
+      "
+      html, .font-sans {
+        font-feature-settings: "cv11";
+        font-family: Inter, sans-serif;
+      }
+      "
+    `)
+  })
+
   test('overriding `fontFamily.sans` in a config file with an unexpected type is ignored', async ({
     expect,
   }) => {
