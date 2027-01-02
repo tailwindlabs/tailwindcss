@@ -25,6 +25,8 @@
 
 For full documentation, visit [tailwindcss.com](https://tailwindcss.com).
 
+*Read this in other languages: [简体中文](README.zh-CN.md)*
+
 ## Community
 
 For help, discussion about best practices, or feature ideas:
