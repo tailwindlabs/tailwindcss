@@ -22,7 +22,7 @@ const COLOR_FUNCTIONS = new Set([
   'rgba',
   '--alpha',
 ])
-const LENGTH = /^-?(\d+|\.\d+)(.*?)$/
+const LENGTH = /^[+-]?(\d+|\.\d+)(.*?)$/
 
 export function replaceShadowColors(input: string, replacement: (color: string) => string) {
   function replaceAst(node: ValueParser.ValueAstNode): ValueParser.ValueAstNode[] {

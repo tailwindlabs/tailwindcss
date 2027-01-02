@@ -21,6 +21,14 @@ describe('without replacer', () => {
     expect(parsed).toMatchInlineSnapshot(`"1px 1px var(--tw-shadow-color, var(--my-color))"`)
   })
 
+  it.each([
+    ['+1px 2px', '+1px 2px var(--tw-shadow-color, currentcolor)'],
+    ['0 6px +20px', '0 6px +20px var(--tw-shadow-color, currentcolor)'],
+    ['0 +.5rem var(--color)', '0 +.5rem var(--tw-shadow-color, var(--color))'],
+  ])('should preserve explicitly positive lengths in %s', (input, expected) => {
+    expect(replaceShadowColors(input, replacer)).toEqual(expected)
+  })
+
   it('should handle var color with zero offsets', () => {
     let parsed = replaceShadowColors('0 0 0 var(--my-color)', replacer)
     expect(parsed).toMatchInlineSnapshot(`"0 0 0 var(--tw-shadow-color, var(--my-color))"`)
